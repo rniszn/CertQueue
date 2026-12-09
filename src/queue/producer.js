@@ -99,8 +99,17 @@ export function createProducer({
       const claimedIds = rows.map((row) => row.id);
       const trees = claimedIds.map(buildFlowTree);
 
+      let timer;
       try {
-        await flowProducer.addBulk(trees);
+        await Promise.race([
+          flowProducer.addBulk(trees),
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error('Redis enqueue timeout')),
+              2000
+            );
+          }),
+        ]);
         enqueued += claimedIds.length;
       } catch (err) {
         console.error('Failed to enqueue certificate batch:', err);
@@ -111,6 +120,8 @@ export function createProducer({
           [claimedIds]
         );
         return { enqueued, enqueue_failed: true };
+      } finally {
+        clearTimeout(timer);
       }
     }
 
@@ -126,7 +137,14 @@ export function createProducer({
     if (!injectedFlowProducer && typeof flowProducer.close === 'function') {
       tasks.push(flowProducer.close());
     }
-    await Promise.allSettled(tasks);
+    let timer;
+    await Promise.race([
+      Promise.allSettled(tasks),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 500);
+      }),
+    ]);
+    clearTimeout(timer);
   }
 
   return {
