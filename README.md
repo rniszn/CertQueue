@@ -26,3 +26,25 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 - **M6 Reliability:** Retries, exponential backoff, dead-letter handling, recovery.
 - **M7 Dashboard:** Upload UI, progress screen, and `bull-board`.
 - **M8 Release:** Load testing (1 vs 4 workers), single-host Docker Compose deployment, final docs.
+
+## Setup
+
+### Prerequisites
+- Node.js 20+ (tested on v24)
+- Docker & Docker Compose
+
+### Local Development
+1. Copy the example environment file:
+   - Windows (PowerShell): `Copy-Item .env.example .env`
+   - macOS/Linux: `cp .env.example .env`
+2. Install dependencies:
+   `npm install`
+3. Start PostgreSQL and Redis:
+   `npm run docker:up`
+4. Run database migrations:
+   `npm run migrate`
+5. Start the API server:
+   `npm start` (or `npm run dev` for watch mode)
+6. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
+   `npm test`
+
