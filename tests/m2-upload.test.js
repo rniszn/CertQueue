@@ -72,12 +72,25 @@ describe('M2 Upload & Events API (integration)', () => {
     expect(stored.event_date).toBe('2026-12-31');
   });
 
-  it('POST /events enforces 10kb JSON body limit with 413', async () => {
-    const res = await request(app)
+  it('POST /events enforces 10kb JSON body limit with 413 and malformed JSON with 400', async () => {
+    const tooLarge = await request(app)
       .post('/events')
       .send({ name: 'A'.repeat(12 * 1024), event_date: '2026-12-31' });
-    expect(res.status).toBe(413);
-    expect(res.body).toHaveProperty('error');
+    expect(tooLarge.status).toBe(413);
+    expect(tooLarge.body).toHaveProperty('error');
+
+    const malformed = await request(app)
+      .post('/events')
+      .set('Content-Type', 'application/json')
+      .send('{"name": "Broken"');
+    expect(malformed.status).toBe(400);
+    expect(malformed.body).toEqual({ error: 'Invalid JSON request body' });
+  });
+
+  it('returns JSON 404 for unknown routes', async () => {
+    const res = await request(app).get('/unknown-route');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Not found' });
   });
 
   it('POST /events/:id/upload handles mixed CSV and re-upload skipping', async () => {

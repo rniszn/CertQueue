@@ -34,6 +34,11 @@ export function createApp({ pool, redis }) {
   // Protected routes (Basic Auth middleware will be mounted above this in M7)
   app.use('/events', createEventsRouter({ pool }));
 
+  // JSON 404 handler for unknown routes
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
   // JSON error handler for Multer, CSV validation, body-parser, and unexpected errors
   app.use((err, _req, res, _next) => {
     if (err instanceof multer.MulterError) {
