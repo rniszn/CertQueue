@@ -9,6 +9,7 @@
     "dev": "node --watch src/server.js",
     "migrate": "node src/db/migrate.js",
     "worker:pdf": "node src/workers/pdfWorker.js",
+    "worker:email": "node src/workers/emailWorker.js",
     "sample:pdf": "node src/scripts/generateSamples.js",
     "test": "vitest run",
     "docker:up": "docker compose up -d",
@@ -21,6 +22,7 @@
     "express": "^5.3.0",
     "ioredis": "^6.1.1",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.5",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1"
   },

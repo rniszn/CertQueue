@@ -2,9 +2,25 @@ import 'dotenv/config';
 
 const REQUIRED_VARS = ['DATABASE_URL', 'REDIS_URL'];
 
+function parsePositiveInt(env, key, defaultValue) {
+  const raw = env[key];
+  if (raw === undefined || String(raw).trim() === '') {
+    return defaultValue;
+  }
+  const trimmed = String(raw).trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new Error(`${key} must be a positive integer`);
+  }
+  const num = Number(trimmed);
+  if (!Number.isSafeInteger(num) || num <= 0) {
+    throw new Error(`${key} must be a positive integer`);
+  }
+  return num;
+}
+
 /**
  * Validates and returns application configuration from environment variables.
- * Throws if any required variable is missing.
+ * Throws if any required variable or numeric setting is invalid.
  */
 export function loadConfig(env = process.env) {
   for (const key of REQUIRED_VARS) {
@@ -21,9 +37,39 @@ export function loadConfig(env = process.env) {
     redisUrl: env.REDIS_URL.trim(),
     queuePrefix: env.QUEUE_PREFIX?.trim() || 'certqueue',
     storageDir: env.STORAGE_DIR?.trim() || './storage/pdfs',
-    pdfWorkerConcurrency: Math.max(1, Number(env.PDF_WORKER_CONCURRENCY) || 4),
+    pdfWorkerConcurrency: parsePositiveInt(env, 'PDF_WORKER_CONCURRENCY', 4),
     basicAuthUser: env.BASIC_AUTH_USER?.trim() || '',
     basicAuthPass: env.BASIC_AUTH_PASS?.trim() || '',
-    emailDriver: env.EMAIL_DRIVER?.trim() || 'mailtrap',
+    emailDriver: env.EMAIL_DRIVER?.trim() || 'mock',
+    smtpHost: env.SMTP_HOST?.trim() || '',
+    smtpPort: parsePositiveInt(env, 'SMTP_PORT', 2525),
+    smtpUser: env.SMTP_USER?.trim() || '',
+    smtpPass: env.SMTP_PASS?.trim() || '',
+    emailFrom: env.EMAIL_FROM?.trim() || '',
+    emailRateMax: parsePositiveInt(env, 'EMAIL_RATE_MAX', 1),
+    emailRateDurationMs: parsePositiveInt(env, 'EMAIL_RATE_DURATION_MS', 1000),
+    emailWorkerConcurrency: parsePositiveInt(env, 'EMAIL_WORKER_CONCURRENCY', 2),
   });
+}
+
+/**
+ * Validates required SMTP configuration when EMAIL_DRIVER=smtp.
+ */
+export function validateSmtpConfig(config, env = process.env) {
+  const required = [
+    ['SMTP_HOST', config.smtpHost],
+    ['SMTP_PORT', env.SMTP_PORT !== undefined ? config.smtpPort : config.smtpPort],
+    ['SMTP_USER', config.smtpUser],
+    ['SMTP_PASS', config.smtpPass],
+    ['EMAIL_FROM', config.emailFrom],
+  ];
+  const missing = required
+    .filter(([, val]) => !val || String(val).trim() === '')
+    .map(([key]) => key);
+
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required SMTP environment variables for EMAIL_DRIVER=smtp: ${missing.join(', ')}`
+    );
+  }
 }
