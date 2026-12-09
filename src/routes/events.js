@@ -2,6 +2,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { CsvValidationError, parseAndValidateCsv } from '../services/csvValidator.js';
+import { ALL_STATUSES } from '../queue/constants.js';
 
 const MAX_EVENT_ID = 2147483647;
 const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024;
@@ -52,7 +53,7 @@ const upload = multer({
 /**
  * Creates Express router for /events endpoints.
  */
-export function createEventsRouter({ pool }) {
+export function createEventsRouter({ pool, producer = null }) {
   const router = express.Router();
 
   router.post('/', async (req, res, next) => {
@@ -152,18 +153,61 @@ export function createEventsRouter({ pool }) {
           }
         }
 
+        let enqueueResult = { enqueued: 0, enqueue_failed: false };
+        if (producer) {
+          try {
+            enqueueResult = await producer.enqueuePending(req.eventId);
+          } catch (err) {
+            console.error('Failed to enqueue pending certificates:', err);
+            enqueueResult = { enqueued: 0, enqueue_failed: true };
+          }
+        }
+
         return res.status(200).json({
           event_id: req.eventId,
           total_rows,
           accepted,
           skipped_existing: validRows.length - accepted,
           rejected,
+          enqueued: enqueueResult.enqueued,
+          enqueue_failed: enqueueResult.enqueue_failed,
         });
       } catch (err) {
         return next(err);
       }
     }
   );
+
+  router.get('/:id/progress', ensureEventExists, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT status, COUNT(*)::int AS count
+         FROM certificates
+         WHERE event_id = $1
+         GROUP BY status`,
+        [req.eventId]
+      );
+
+      const counts = {};
+      for (const status of ALL_STATUSES) {
+        counts[status] = 0;
+      }
+
+      let total = 0;
+      for (const row of rows) {
+        counts[row.status] = row.count;
+        total += row.count;
+      }
+
+      return res.status(200).json({
+        event_id: req.eventId,
+        total,
+        counts,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
 
   return router;
 }

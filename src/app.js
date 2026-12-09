@@ -9,7 +9,7 @@ import { CsvValidationError } from './services/csvValidator.js';
  * Creates the Express application with injected dependencies.
  * Public routes (like /health) are registered before future auth middleware.
  */
-export function createApp({ pool, redis }) {
+export function createApp({ pool, redis, producer = null }) {
   const app = express();
   app.use(express.json({ limit: '10kb' }));
 
@@ -32,7 +32,7 @@ export function createApp({ pool, redis }) {
   });
 
   // Protected routes (Basic Auth middleware will be mounted above this in M7)
-  app.use('/events', createEventsRouter({ pool }));
+  app.use('/events', createEventsRouter({ pool, producer }));
 
   // JSON 404 handler for unknown routes
   app.use((_req, res) => {

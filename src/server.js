@@ -1,17 +1,23 @@
 import { loadConfig } from './config/env.js';
 import { createPool, checkDbHealth } from './db/pool.js';
 import { createRedisClient, checkRedisHealth } from './queue/redis.js';
+import { createProducer } from './queue/producer.js';
 import { createApp } from './app.js';
 
 async function start() {
   const config = loadConfig();
   const pool = createPool(config.databaseUrl);
   const redis = createRedisClient(config.redisUrl);
+  const producer = createProducer({
+    pool,
+    redisUrl: config.redisUrl,
+    prefix: config.queuePrefix,
+  });
 
   await checkDbHealth(pool);
   await checkRedisHealth(redis);
 
-  const app = createApp({ pool, redis });
+  const app = createApp({ pool, redis, producer });
   const server = app.listen(config.port, () => {
     console.log(`CertQueue API listening on port ${config.port}`);
   });
@@ -23,7 +29,7 @@ async function start() {
     console.log(`Received ${signal}, shutting down gracefully...`);
 
     await new Promise((resolve) => server.close(resolve));
-    await Promise.allSettled([pool.end(), redis.quit()]);
+    await Promise.allSettled([producer.close(), pool.end(), redis.quit()]);
     process.exit(0);
   }
 
