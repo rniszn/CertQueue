@@ -47,7 +47,9 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
    `npm start` (or `npm run dev` for watch mode)
 6. Start the PDF worker (in a separate terminal):
    `npm run worker:pdf`
-7. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
+7. Start the email worker (in a separate terminal; set `EMAIL_DRIVER=smtp` and Mailtrap `SMTP_*` vars in `.env`, or `EMAIL_DRIVER=mock` for dry runs):
+   `npm run worker:email`
+8. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
    `npm test`
 
 ## Design Notes
@@ -59,4 +61,5 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 - **Why PostgreSQL is the duplicate guard:** BullMQ silently ignores a duplicate custom `jobId` while that job exists in Redis, but once `removeOnComplete` deletes the completed job, BullMQ allows that `jobId` again. PostgreSQL's `UNIQUE(event_id, email)` constraint and status checks are the real duplicate protection.
 - **Built-in font limitation (Latin-1 only):** PDFKit's built-in fonts only support printable ASCII and Latin-1 characters. Names containing characters outside Latin-1 fail permanently with `Name contains characters the certificate font cannot render`. Bundling a Unicode `.ttf` font is a planned future improvement.
 - **Email worker status guard (for M5):** When a PDF job finishes as a no-op for a `'failed'` row, its email parent job in BullMQ still runs. Therefore, the email worker must start only from `'generated'` (or `'sending'` on a re-run) and treat every other status as a safe no-op.
+- **Email rate limiting & Mailtrap sandbox:** `EMAIL_RATE_MAX` (default `1`) and `EMAIL_RATE_DURATION_MS` (default `1000`) throttle the email worker via BullMQ's limiter. Note that Mailtrap's free sandbox plan enforces a 50-email inbox limit and per-second rate caps; `"550 5.7.0 Too many emails per second"` is classified as transient and retried with exponential backoff.
 
