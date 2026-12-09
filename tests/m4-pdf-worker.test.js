@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { FlowProducer, Queue, QueueEvents, UnrecoverableError } from 'bullmq';
+import { FlowProducer, Queue, QueueEvents, UnrecoverableError, Worker } from 'bullmq';
 import { extractText } from 'unpdf';
 import { loadConfig } from '../src/config/env.js';
 import { createPool } from '../src/db/pool.js';
@@ -537,6 +537,16 @@ describe('M4 PDF Worker', () => {
       concurrency: 2,
     });
 
+    const ranEmailIds = [];
+    const emailWorker = new Worker(
+      EMAIL_QUEUE,
+      async (job) => {
+        ranEmailIds.push(job.data.certificateId);
+        return 'ok';
+      },
+      { connection: getBullMQConnectionOptions(config.redisUrl), prefix: failPrefix }
+    );
+
     try {
       await pdfEvents.waitUntilReady();
       let completedCount = 0;
@@ -544,14 +554,17 @@ describe('M4 PDF Worker', () => {
         completedCount += 1;
         return completedCount === 2;
       });
-      const failed1 = waitForEvent(
-        pdfEvents,
+      const emailDone2 = waitForEvent(emailWorker, 'completed', () => {
+        return ranEmailIds.length === 2;
+      });
+      const emailFailed1 = waitForEvent(
+        emailWorker,
         'failed',
-        ({ jobId }) => jobId === pdfJobId(certs[1].id)
+        (job) => job?.id === emailJobId(certs[1].id)
       );
 
       await producer.enqueuePending(eventId);
-      await Promise.all([done2, failed1]);
+      await Promise.all([done2, emailDone2, emailFailed1]);
 
       const { rows } = await pool.query(
         'SELECT id, status, error FROM certificates WHERE event_id = $1 ORDER BY id',
@@ -566,11 +579,11 @@ describe('M4 PDF Worker', () => {
 
       const failedEmailJob = await emailQueue.getJob(emailJobId(certs[1].id));
       expect(await failedEmailJob.getState()).toBe('failed');
-
-      const okEmailJob = await emailQueue.getJob(emailJobId(certs[0].id));
-      expect(await okEmailJob.getState()).toBe('waiting');
+      expect(ranEmailIds).not.toContain(certs[1].id);
+      expect(ranEmailIds.sort((a, b) => a - b)).toEqual([certs[0].id, certs[2].id]);
     } finally {
       await worker.close();
+      await emailWorker.close();
       await pdfEvents.close();
       await Promise.allSettled([
         pdfQueue.obliterate({ force: true }),
