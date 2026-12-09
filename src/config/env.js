@@ -21,6 +21,7 @@ export function loadConfig(env = process.env) {
     redisUrl: env.REDIS_URL.trim(),
     queuePrefix: env.QUEUE_PREFIX?.trim() || 'certqueue',
     storageDir: env.STORAGE_DIR?.trim() || './storage/pdfs',
+    pdfWorkerConcurrency: Math.max(1, Number(env.PDF_WORKER_CONCURRENCY) || 4),
     basicAuthUser: env.BASIC_AUTH_USER?.trim() || '',
     basicAuthPass: env.BASIC_AUTH_PASS?.trim() || '',
     emailDriver: env.EMAIL_DRIVER?.trim() || 'mailtrap',
