@@ -16,7 +16,7 @@ export class CsvValidationError extends Error {
 function countNewlines(fields) {
   let count = 0;
   for (const field of fields) {
-    const matches = String(field).match(/\r\n|\r|\n/g);
+    const matches = String(field).match(/\n/g);
     if (matches) {
       count += matches.length;
     }
@@ -82,10 +82,12 @@ export function parseAndValidateCsv(input) {
     throw new CsvValidationError('CSV file is empty', 400);
   }
 
+  // Normalize CRLF/CR to LF so csv-parse info.lines never double-counts \r\n inside quotes.
+  const normalized = strippedBom.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
   let records;
   try {
-    records = parse(input, {
-      bom: true,
+    records = parse(normalized, {
       skip_empty_lines: true,
       relax_column_count: true,
       info: true,
