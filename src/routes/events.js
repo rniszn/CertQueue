@@ -111,8 +111,8 @@ export function createEventsRouter({ pool }) {
 
   router.post(
     '/:id/upload',
-    ensureEventExists,
     upload.single('file'),
+    ensureEventExists,
     async (req, res, next) => {
       try {
         if (!req.file) {
