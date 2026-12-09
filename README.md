@@ -45,7 +45,9 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
    `npm run migrate`
 5. Start the API server:
    `npm start` (or `npm run dev` for watch mode)
-6. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
+6. Start the PDF worker (in a separate terminal):
+   `npm run worker:pdf`
+7. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
    `npm test`
 
 ## Design Notes
@@ -55,4 +57,6 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 - **At-least-once delivery:** Email delivery is at-least-once: if a worker crashes after sending an email but before updating PostgreSQL to `sent`, a retry can send a duplicate email.
 - **Ambiguous `addBulk` timeouts & worker acceptance rule:** A timeout around `addBulk()` is an ambiguous outcome because Redis may still have accepted the job late. Therefore, **a worker accepts a job when the certificate is `'pending'` or `'queued'`**, and a later recovery sweeper handles rows stuck in `'queued'` with no job in Redis.
 - **Why PostgreSQL is the duplicate guard:** BullMQ silently ignores a duplicate custom `jobId` while that job exists in Redis, but once `removeOnComplete` deletes the completed job, BullMQ allows that `jobId` again. PostgreSQL's `UNIQUE(event_id, email)` constraint and status checks are the real duplicate protection.
+- **Built-in font limitation (Latin-1 only):** PDFKit's built-in fonts only support printable ASCII and Latin-1 characters. Names containing characters outside Latin-1 fail permanently with `Name contains characters the certificate font cannot render`. Bundling a Unicode `.ttf` font is a planned future improvement.
+- **Email worker status guard (for M5):** When a PDF job finishes as a no-op for a `'failed'` row, its email parent job in BullMQ still runs. Therefore, the email worker must start only from `'generated'` (or `'sending'` on a re-run) and treat every other status as a safe no-op.
 
