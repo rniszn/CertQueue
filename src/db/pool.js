@@ -10,9 +10,19 @@ export function createPool(connectionString) {
 }
 
 /**
- * Verifies PostgreSQL connectivity with a lightweight query.
+ * Verifies PostgreSQL connectivity with a lightweight query and timeout.
  */
-export async function checkDbHealth(pool) {
-  await pool.query('SELECT 1');
-  return true;
+export async function checkDbHealth(pool, timeoutMs = 2000) {
+  let timer;
+  try {
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Postgres health timeout')), timeoutMs);
+      }),
+    ]);
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
 }

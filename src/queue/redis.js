@@ -38,12 +38,28 @@ export function getBullMQConnectionOptions(redisUrl) {
 }
 
 /**
- * Verifies Redis connectivity via PING.
+ * Verifies Redis connectivity via PING with a short timeout so health checks
+ * fail fast instead of hanging on ioredis offline queuing.
  */
-export async function checkRedisHealth(redis) {
-  const reply = await redis.ping();
-  if (reply !== 'PONG') {
-    throw new Error(`Unexpected Redis PING reply: ${reply}`);
+export async function checkRedisHealth(redis, timeoutMs = 1500) {
+  if (['reconnecting', 'end', 'close'].includes(redis.status)) {
+    throw new Error(`Redis connection is ${redis.status}`);
   }
-  return true;
+
+  let timer;
+  try {
+    const reply = await Promise.race([
+      redis.ping(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis PING timeout')), timeoutMs);
+      }),
+    ]);
+
+    if (reply !== 'PONG') {
+      throw new Error(`Unexpected Redis PING reply: ${reply}`);
+    }
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
 }
