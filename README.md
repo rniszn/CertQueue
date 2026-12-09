@@ -48,3 +48,11 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 6. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
    `npm test`
 
+## Design Notes
+
+- **Claim-first enqueuing:** `enqueuePending()` atomically updates up to 500 `pending` rows to `queued` in PostgreSQL (`FOR UPDATE SKIP LOCKED`) *before* calling `flowProducer.addBulk()`. This prevents a fast worker from seeing a row still marked `pending` and keeps concurrent `enqueuePending` calls from double-claiming the same certificates.
+- **Minimal job payload (`certificateId` only):** Redis jobs store only `{ certificateId }` — never participant names or emails. Workers read fresh participant data and authoritative status from PostgreSQL.
+- **At-least-once delivery:** Email delivery is at-least-once: if a worker crashes after sending an email but before updating PostgreSQL to `sent`, a retry can send a duplicate email.
+- **Ambiguous `addBulk` timeouts & worker acceptance rule:** A timeout around `addBulk()` is an ambiguous outcome because Redis may still have accepted the job late. Therefore, **a worker accepts a job when the certificate is `'pending'` or `'queued'`**, and a later recovery sweeper handles rows stuck in `'queued'` with no job in Redis.
+- **Why PostgreSQL is the duplicate guard:** BullMQ silently ignores a duplicate custom `jobId` while that job exists in Redis, but once `removeOnComplete` deletes the completed job, BullMQ allows that `jobId` again. PostgreSQL's `UNIQUE(event_id, email)` constraint and status checks are the real duplicate protection.
+

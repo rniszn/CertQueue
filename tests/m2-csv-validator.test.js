@@ -63,6 +63,18 @@ describe('M2 CSV Validator (unit)', () => {
     ]);
   });
 
+  it('reports exact starting line numbers for in-code CRLF CSV with quoted line break', () => {
+    const csv =
+      'name,email\r\n"Alice\r\nSmith",alice@example.com\r\nBob,bad-email\r\nCarol,carol@example.com\r\n';
+    const result = parseAndValidateCsv(csv);
+
+    expect(result.total_rows).toBe(3);
+    expect(result.validRows).toEqual([
+      { name: 'Carol', email: 'carol@example.com' },
+    ]);
+    expect(result.rejected.map((r) => r.row)).toEqual([2, 4]);
+  });
+
   it('rejects rows with too many columns, control chars, whitespace in email, and overlong fields', () => {
     const longName = 'A'.repeat(101);
     const longEmail = `${'a'.repeat(245)}@example.com`;

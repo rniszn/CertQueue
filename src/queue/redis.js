@@ -3,9 +3,10 @@ import Redis from 'ioredis';
 /**
  * Creates a Redis client configured for BullMQ compatibility and health checks.
  */
-export function createRedisClient(redisUrl) {
+export function createRedisClient(redisUrl, overrides = {}) {
   return new Redis(redisUrl, {
     maxRetriesPerRequest: null,
+    ...overrides,
   });
 }
 
@@ -13,12 +14,13 @@ export function createRedisClient(redisUrl) {
  * Parses a Redis URL into plain connection options for BullMQ
  * so BullMQ uses its own bundled ioredis version.
  */
-export function getBullMQConnectionOptions(redisUrl) {
+export function getBullMQConnectionOptions(redisUrl, overrides = {}) {
   const parsed = new URL(redisUrl);
   const options = {
     host: parsed.hostname,
     port: Number(parsed.port) || 6379,
     maxRetriesPerRequest: null,
+    ...overrides,
   };
 
   if (parsed.username) {

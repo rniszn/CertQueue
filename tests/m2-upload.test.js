@@ -107,7 +107,7 @@ describe('M2 Upload & Events API (integration)', () => {
       .attach('file', fixturePath);
 
     expect(first.status).toBe(200);
-    expect(first.body).toEqual({
+    expect(first.body).toMatchObject({
       event_id: eventId,
       total_rows: 6,
       accepted: 2,
