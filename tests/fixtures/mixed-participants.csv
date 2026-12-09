@@ -1,0 +1,7 @@
+name,email
+Asha   Rao,ASHA@Example.COM
+,missing-name@example.com
+Bad Email,not-an-email
+Asha Duplicate,asha@example.com
+OnlyOneColumn
+Valid User,valid.user@example.com
