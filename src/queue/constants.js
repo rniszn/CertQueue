@@ -22,6 +22,12 @@ export const DEFAULT_JOB_OPTIONS = Object.freeze({
   removeOnFail: { count: 1000 },
 });
 
+export const EMAIL_JOB_OPTIONS = Object.freeze({
+  ...DEFAULT_JOB_OPTIONS,
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 5000 },
+});
+
 export function pdfJobId(certificateId) {
   return `cert-${certificateId}-pdf`;
 }

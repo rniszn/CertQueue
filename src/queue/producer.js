@@ -2,6 +2,7 @@ import { FlowProducer, Queue } from 'bullmq';
 import {
   DEFAULT_JOB_OPTIONS,
   EMAIL_JOB_NAME,
+  EMAIL_JOB_OPTIONS,
   EMAIL_QUEUE,
   ENQUEUE_BATCH_SIZE,
   PDF_JOB_NAME,
@@ -17,7 +18,7 @@ function buildFlowTree(certificateId) {
     queueName: EMAIL_QUEUE,
     data: { certificateId },
     opts: {
-      ...DEFAULT_JOB_OPTIONS,
+      ...EMAIL_JOB_OPTIONS,
       jobId: emailJobId(certificateId),
     },
     children: [
