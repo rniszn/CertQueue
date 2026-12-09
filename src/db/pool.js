@@ -1,6 +1,9 @@
 import pg from 'pg';
 
-const { Pool } = pg;
+const { Pool, types } = pg;
+
+// Return PostgreSQL DATE (OID 1082) as raw "YYYY-MM-DD" strings to avoid timezone shifts.
+types.setTypeParser(1082, (val) => val);
 
 /**
  * Creates a PostgreSQL connection pool for the given connection string.
