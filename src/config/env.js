@@ -19,6 +19,7 @@ export function loadConfig(env = process.env) {
     databaseUrl: env.DATABASE_URL.trim(),
     databaseUrlTest: env.DATABASE_URL_TEST?.trim() || '',
     redisUrl: env.REDIS_URL.trim(),
+    queuePrefix: env.QUEUE_PREFIX?.trim() || 'certqueue',
     storageDir: env.STORAGE_DIR?.trim() || './storage/pdfs',
     basicAuthUser: env.BASIC_AUTH_USER?.trim() || '',
     basicAuthPass: env.BASIC_AUTH_PASS?.trim() || '',
