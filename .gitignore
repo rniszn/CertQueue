@@ -11,6 +11,7 @@ storage/
 uploads/
 *.pdf
 *.csv
+!tests/fixtures/*.csv
 
 # Logs and test output
 logs/
