@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CertQueue — Certificate Dashboard</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <h1>CertQueue</h1>
+        <p class="subtitle">Bulk Certificate Generator &amp; Mailer</p>
+      </div>
+      <nav class="topbar-actions">
+        <a href="/admin/queues" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">Queue Monitor</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container grid">
+    <div id="globalAlert" class="alert alert-error hidden" role="alert"></div>
+
+    <section class="card">
+      <h2>Create Event</h2>
+      <form id="createEventForm" class="form-grid">
+        <label>
+          <span>Event Name</span>
+          <input type="text" id="eventName" maxlength="120" required placeholder="Annual Tech Fest 2026">
+        </label>
+        <label>
+          <span>Event Date</span>
+          <input type="date" id="eventDate" required>
+        </label>
+        <button type="submit" class="btn btn-primary">Create Event</button>
+      </form>
+      <p id="createEventMsg" class="status-msg"></p>
+    </section>
+
+    <section class="card">
+      <h2>Previous Events</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Event</th>
+              <th>Date</th>
+              <th>Total</th>
+              <th>Sent</th>
+              <th>Failed</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="eventsTableBody"></tbody>
+        </table>
+      </div>
+      <p id="eventsEmptyMsg" class="muted hidden">No events yet. Create one above.</p>
+    </section>
+
+    <section id="selectedEventSection" class="card full-width hidden">
+      <div class="section-header">
+        <div>
+          <h2 id="selectedEventTitle">Event</h2>
+          <p id="selectedEventMeta" class="muted"></p>
+        </div>
+        <button type="button" id="refreshBtn" class="btn btn-secondary">Refresh</button>
+      </div>
+
+      <div class="subgrid">
+        <div>
+          <h3>Upload Participants CSV</h3>
+          <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Upload CSV file">
+            <p>Drag &amp; drop a <code>.csv</code> file here, or click to choose</p>
+            <input type="file" id="csvFileInput" accept=".csv,text/csv" class="hidden">
+          </div>
+          <p id="uploadMsg" class="status-msg"></p>
+          <div id="rejectedWrap" class="hidden">
+            <h4>Rejected Rows</h4>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Row</th>
+                    <th>Email</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="rejectedTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3>Live Progress</h3>
+          <div class="progress-bar-track" aria-label="Completion progress">
+            <div id="progressBarFill" class="progress-bar-fill"></div>
+          </div>
+          <p id="progressSummary" class="status-msg"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody id="countsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="failures-section">
+        <div class="section-header">
+          <h3>Failed Certificates</h3>
+          <button type="button" id="retryFailedBtn" class="btn btn-primary">Retry Failed</button>
+        </div>
+        <p id="retryMsg" class="status-msg"></p>
+        <p id="failuresEmptyMsg" class="muted hidden">No failed certificates for this event.</p>
+        <div id="failuresWrap" class="table-wrap hidden">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody id="failuresTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
