@@ -59,6 +59,14 @@ describe('M5 Email Classifier & Config (unit)', () => {
       )
     ).toBe('permanent');
     expect(
+      classifyEmailError(
+        err({
+          responseCode: 550,
+          response: '550 5.1.1 recipient address rejected, mailbox separate',
+        })
+      )
+    ).toBe('permanent');
+    expect(
       classifyEmailError(err({ responseCode: 553, response: '553 relay denied' }))
     ).toBe('permanent');
 

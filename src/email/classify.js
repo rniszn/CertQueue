@@ -1,4 +1,4 @@
-const RATE_LIMIT_PATTERN = /too many|rate|throttl|quota|limit/i;
+const RATE_LIMIT_PATTERN = /\b(too many|rate|throttl\w*|quota|limit\w*)\b/i;
 
 /**
  * Classifies an email delivery error as 'permanent' or 'transient'.
