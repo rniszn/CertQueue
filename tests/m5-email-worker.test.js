@@ -69,6 +69,16 @@ describe('M5 Email Classifier & Config (unit)', () => {
     expect(
       classifyEmailError(err({ responseCode: 553, response: '553 relay denied' }))
     ).toBe('permanent');
+    expect(
+      classifyEmailError(
+        err({ responseCode: 552, response: '552 5.2.2 mailbox over quota' })
+      )
+    ).toBe('permanent');
+    expect(
+      classifyEmailError(
+        err({ responseCode: 552, response: '552 message size exceeds limit' })
+      )
+    ).toBe('permanent');
 
     expect(
       classifyEmailError(
@@ -80,7 +90,7 @@ describe('M5 Email Classifier & Config (unit)', () => {
     ).toBe('transient');
     expect(
       classifyEmailError(
-        err({ responseCode: 452, response: '452 insufficient quota' })
+        err({ responseCode: 452, response: '452 4.2.2 over quota' })
       )
     ).toBe('rate_limited');
     expect(classifyEmailError(err({ code: 'ECONNECTION' }))).toBe('transient');
@@ -105,6 +115,9 @@ describe('M5 Email Classifier & Config (unit)', () => {
     expect(() =>
       loadConfig({ ...base, EMAIL_RATE_LIMIT_BACKOFF_MS: '0' })
     ).toThrow('EMAIL_RATE_LIMIT_BACKOFF_MS must be a positive integer');
+    expect(() =>
+      loadConfig({ ...base, EMAIL_MAX_RATE_LIMIT_DEFERRALS: '0' })
+    ).toThrow('EMAIL_MAX_RATE_LIMIT_DEFERRALS must be a positive integer');
 
     const mockCfg = loadConfig({ ...base, EMAIL_DRIVER: 'mock' });
     expect(() => createEmailDriver(mockCfg)).not.toThrow();
@@ -893,6 +906,93 @@ describe('M5 Email Worker & Migration (integration)', () => {
       expect(row.error).toBe('Email delivery failed');
     } finally {
       await emailWorker.close();
+      await emailQueue.obliterate({ force: true });
+      await emailQueue.close();
+    }
+  }, 20000);
+
+  it('caps rate-limit deferrals per job so a poison job fails and does not starve queued jobs', async () => {
+    const capPrefix = `${basePrefix}_cap`;
+    const conn = getBullMQConnectionOptions(config.redisUrl);
+    const emailQueue = new Queue(EMAIL_QUEUE, {
+      connection: conn,
+      prefix: capPrefix,
+    });
+    const emailEvents = new QueueEvents(EMAIL_QUEUE, {
+      connection: conn,
+      prefix: capPrefix,
+    });
+    const mockDriver = createMockEmailDriver();
+    mockDriver.setRecipientBehavior('poison@example.com', 'rate_limit');
+
+    const { eventId, certs } = await seedEventAndCerts(
+      'Poison Cap Event',
+      '2026-12-31',
+      [
+        { name: 'Poison User', email: 'poison@example.com', status: 'generated' },
+        { name: 'Healthy User', email: 'healthy@example.com', status: 'generated' },
+      ]
+    );
+    await createValidPdfForCert(eventId, certs[0].id, 'Poison User', 'Poison Cap Event');
+    await createValidPdfForCert(eventId, certs[1].id, 'Healthy User', 'Poison Cap Event');
+
+    const emailWorker = startEmailWorker({
+      pool,
+      redisUrl: config.redisUrl,
+      prefix: capPrefix,
+      storageDir,
+      emailDriver: mockDriver,
+      concurrency: 1,
+      rateMax: 10,
+      rateDurationMs: 1000,
+      rateLimitBackoffMs: 50,
+      maxRateLimitDeferrals: 3,
+    });
+
+    try {
+      await emailEvents.waitUntilReady();
+      const poisonFailed = waitForEvent(
+        emailWorker,
+        'failed',
+        (job) => job?.id === emailJobId(certs[0].id) && job.attemptsMade >= 2
+      );
+      const healthyDone = waitForEvent(
+        emailEvents,
+        'completed',
+        ({ jobId }) => jobId === emailJobId(certs[1].id)
+      );
+
+      await emailQueue.add(
+        EMAIL_JOB_NAME,
+        { certificateId: certs[0].id },
+        {
+          jobId: emailJobId(certs[0].id),
+          attempts: 2,
+          backoff: { type: 'fixed', delay: 20 },
+        }
+      );
+      await emailQueue.add(
+        EMAIL_JOB_NAME,
+        { certificateId: certs[1].id },
+        {
+          jobId: emailJobId(certs[1].id),
+          attempts: 2,
+          backoff: { type: 'fixed', delay: 20 },
+        }
+      );
+
+      await Promise.all([poisonFailed, healthyDone]);
+
+      const { rows } = await pool.query(
+        'SELECT id, status, error FROM certificates WHERE event_id = $1 ORDER BY id',
+        [eventId]
+      );
+      expect(rows[0].status).toBe('failed');
+      expect(rows[0].error).toBe('Email delivery failed');
+      expect(rows[1].status).toBe('sent');
+    } finally {
+      await emailWorker.close();
+      await emailEvents.close();
       await emailQueue.obliterate({ force: true });
       await emailQueue.close();
     }

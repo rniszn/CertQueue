@@ -53,7 +53,14 @@ function isRateLimitError(err) {
  */
 export async function processEmailJob(
   certificateId,
-  { pool, storageDir, emailDriver, onRateLimit, rateLimitBackoffMs = 10000 },
+  {
+    pool,
+    storageDir,
+    emailDriver,
+    onRateLimit,
+    rateLimitBackoffMs = 10000,
+    maxRateLimitDeferrals = 20,
+  },
   job = null
 ) {
   const claimRes = await pool.query(
@@ -158,13 +165,23 @@ export async function processEmailJob(
 
       const kind = classifyEmailError(sendErr);
       if (kind === 'rate_limited') {
-        console.log(
-          `Email rate limited for certificate ${cert.id}, backing off ${rateLimitBackoffMs}ms`
-        );
-        if (typeof onRateLimit === 'function') {
-          await onRateLimit(rateLimitBackoffMs);
+        const deferrals = Number(job?.data?.rateLimitDeferrals || 0);
+        if (job && deferrals < maxRateLimitDeferrals) {
+          const nextDeferrals = deferrals + 1;
+          await job.updateData({
+            certificateId: job.data.certificateId,
+            rateLimitDeferrals: nextDeferrals,
+          });
+          console.log(
+            `Email rate limited for certificate ${cert.id}, backing off ${rateLimitBackoffMs}ms (deferral ${nextDeferrals}/${maxRateLimitDeferrals})`
+          );
+          if (typeof onRateLimit === 'function') {
+            await onRateLimit(rateLimitBackoffMs);
+          }
+          throw Worker.RateLimitError();
         }
-        throw Worker.RateLimitError();
+        // Cap reached: fall through and treat as an ordinary transient error
+        throw sendErr;
       }
       if (kind === 'permanent') {
         const unrec = new UnrecoverableError('Email delivery rejected');

@@ -53,6 +53,11 @@ export function loadConfig(env = process.env) {
       'EMAIL_RATE_LIMIT_BACKOFF_MS',
       10000
     ),
+    emailMaxRateLimitDeferrals: parsePositiveInt(
+      env,
+      'EMAIL_MAX_RATE_LIMIT_DEFERRALS',
+      20
+    ),
     emailWorkerConcurrency: parsePositiveInt(env, 'EMAIL_WORKER_CONCURRENCY', 2),
   });
 }

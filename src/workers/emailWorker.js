@@ -23,6 +23,7 @@ export function startEmailWorker({
   rateMax = 1,
   rateDurationMs = 1000,
   rateLimitBackoffMs = 10000,
+  maxRateLimitDeferrals = 20,
 }) {
   const resolvedStorageDir = path.resolve(storageDir);
   const worker = new Worker(
@@ -37,6 +38,7 @@ export function startEmailWorker({
           emailDriver,
           onRateLimit: (ms) => worker.rateLimit(ms),
           rateLimitBackoffMs,
+          maxRateLimitDeferrals,
         },
         job
       );
@@ -101,6 +103,7 @@ if (isCli) {
       rateMax: config.emailRateMax,
       rateDurationMs: config.emailRateDurationMs,
       rateLimitBackoffMs: config.emailRateLimitBackoffMs,
+      maxRateLimitDeferrals: config.emailMaxRateLimitDeferrals,
     });
 
     console.log(
