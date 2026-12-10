@@ -76,6 +76,7 @@ export async function runRecoveryOnce({
   pageSize = 500,
   runBudgetMs = 30000,
   startAfterId = 0,
+  shouldStop = () => false,
 }) {
   const lockClient = await pool.connect();
   let acquired = false;
@@ -117,7 +118,7 @@ export async function runRecoveryOnce({
 
   try {
     while (true) {
-      if (Date.now() - startTime >= runBudgetMs) {
+      if (shouldStop() || Date.now() - startTime >= runBudgetMs) {
         budgetExceeded = true;
         break;
       }
@@ -323,26 +324,33 @@ if (isCli) {
     }
 
     let running = false;
+    let stopping = false;
     let cursor = 0;
+    let activePassPromise = null;
     const tick = async () => {
-      if (running) return;
+      if (running || stopping) return;
       running = true;
-      try {
-        const summary = await runRecoveryOnce({
-          pool,
-          producer,
-          staleAfterMs: config.recoveryStaleAfterMs,
-          runBudgetMs: config.recoveryRunBudgetMs,
-          startAfterId: cursor,
-        });
-        cursor = summary.nextCursor ?? 0;
-      } catch (err) {
-        console.error(
-          `Recovery tick error (code=${err?.code ?? 'none'})`
-        );
-      } finally {
-        running = false;
-      }
+      activePassPromise = (async () => {
+        try {
+          const summary = await runRecoveryOnce({
+            pool,
+            producer,
+            staleAfterMs: config.recoveryStaleAfterMs,
+            runBudgetMs: config.recoveryRunBudgetMs,
+            startAfterId: cursor,
+            shouldStop: () => stopping,
+          });
+          cursor = summary.nextCursor ?? 0;
+        } catch (err) {
+          console.error(
+            `Recovery tick error (code=${err?.code ?? 'none'})`
+          );
+        } finally {
+          running = false;
+          activePassPromise = null;
+        }
+      })();
+      await activePassPromise;
     };
 
     console.log(
@@ -351,14 +359,19 @@ if (isCli) {
     await tick();
     const interval = setInterval(tick, config.recoveryIntervalMs);
 
-    let shuttingDown = false;
     async function shutdown(signal) {
-      if (shuttingDown) return;
-      shuttingDown = true;
+      if (stopping) return;
+      stopping = true;
       clearInterval(interval);
       console.log(`Received ${signal}, shutting down recovery sweeper...`);
-      await producer.close();
-      await pool.end();
+      if (activePassPromise) {
+        await Promise.race([
+          activePassPromise.catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 10000)),
+        ]);
+      }
+      await producer.close().catch(() => {});
+      await pool.end().catch(() => {});
       process.exit(0);
     }
 
