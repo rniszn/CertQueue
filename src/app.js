@@ -1,16 +1,47 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import multer from 'multer';
+import { createBullBoard } from '@bull-board/api';
+import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
+import { ExpressAdapter } from '@bull-board/express';
 import { checkDbHealth } from './db/pool.js';
 import { checkRedisHealth } from './queue/redis.js';
+import { createBasicAuth } from './middleware/auth.js';
+import { requireClientHeader } from './middleware/csrf.js';
+import {
+  adminSecurityHeaders,
+  noStoreHeaders,
+  securityHeaders,
+} from './middleware/security.js';
 import { createEventsRouter } from './routes/events.js';
+import { createCertificatesRouter } from './routes/certificates.js';
 import { CsvValidationError } from './services/csvValidator.js';
+
+const PUBLIC_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../public'
+);
 
 /**
  * Creates the Express application with injected dependencies.
- * Public routes (like /health) are registered before future auth middleware.
+ * Fails closed unless auth: false is passed explicitly for isolated tests.
+ * Middleware order: security headers -> /health -> auth -> CSRF -> routes/static.
  */
-export function createApp({ pool, redis, producer = null }) {
+export function createApp({
+  pool,
+  redis,
+  producer = null,
+  auth,
+  storageDir = './storage/pdfs',
+  authThrottleOptions = {},
+}) {
+  if (auth !== false && (!auth || !auth.user || !auth.pass)) {
+    throw new Error('Basic auth configuration (auth.user and auth.pass) is required');
+  }
+
   const app = express();
+  app.use(securityHeaders);
   app.use(express.json({ limit: '10kb' }));
 
   // Public health check (no auth required)
@@ -31,8 +62,42 @@ export function createApp({ pool, redis, producer = null }) {
     });
   });
 
-  // Protected routes (Basic Auth middleware will be mounted above this in M7)
-  app.use('/events', createEventsRouter({ pool, producer }));
+  // Protect all remaining routes and static UI with Basic Auth
+  if (auth !== false) {
+    app.use(
+      createBasicAuth({
+        user: auth.user,
+        pass: auth.pass,
+        ...authThrottleOptions,
+      })
+    );
+  }
+
+  // CSRF defence on all mutating requests (irrelevant under /admin since bull-board is read-only)
+  app.use(requireClientHeader);
+
+  app.use('/events', noStoreHeaders, createEventsRouter({ pool, producer }));
+  app.use(
+    '/certificates',
+    noStoreHeaders,
+    createCertificatesRouter({ pool, storageDir })
+  );
+
+  if (producer) {
+    const serverAdapter = new ExpressAdapter();
+    serverAdapter.setBasePath('/admin/queues');
+    const { pdfQueue, emailQueue } = producer.getQueues();
+    createBullBoard({
+      queues: [
+        new BullMQAdapter(pdfQueue, { readOnlyMode: true }),
+        new BullMQAdapter(emailQueue, { readOnlyMode: true }),
+      ],
+      serverAdapter,
+    });
+    app.use('/admin/queues', adminSecurityHeaders, serverAdapter.getRouter());
+  }
+
+  app.use(express.static(PUBLIC_DIR));
 
   // JSON 404 handler for unknown routes
   app.use((_req, res) => {

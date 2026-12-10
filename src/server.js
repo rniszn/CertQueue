@@ -17,7 +17,17 @@ async function start() {
   await checkDbHealth(pool);
   await checkRedisHealth(redis);
 
-  const app = createApp({ pool, redis, producer });
+  if (!config.basicAuthUser || !config.basicAuthPass) {
+    throw new Error('BASIC_AUTH_USER and BASIC_AUTH_PASS must be set');
+  }
+
+  const app = createApp({
+    pool,
+    redis,
+    producer,
+    auth: { user: config.basicAuthUser, pass: config.basicAuthPass },
+    storageDir: config.storageDir,
+  });
   const server = app.listen(config.port, () => {
     console.log(`CertQueue API listening on port ${config.port}`);
   });
