@@ -48,6 +48,11 @@ export function loadConfig(env = process.env) {
     emailFrom: env.EMAIL_FROM?.trim() || '',
     emailRateMax: parsePositiveInt(env, 'EMAIL_RATE_MAX', 1),
     emailRateDurationMs: parsePositiveInt(env, 'EMAIL_RATE_DURATION_MS', 1000),
+    emailRateLimitBackoffMs: parsePositiveInt(
+      env,
+      'EMAIL_RATE_LIMIT_BACKOFF_MS',
+      10000
+    ),
     emailWorkerConcurrency: parsePositiveInt(env, 'EMAIL_WORKER_CONCURRENCY', 2),
   });
 }

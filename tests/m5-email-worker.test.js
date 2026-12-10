@@ -74,7 +74,7 @@ describe('M5 Email Classifier & Config (unit)', () => {
       classifyEmailError(
         err({ responseCode: 550, response: '550 5.7.0 Too many emails per second' })
       )
-    ).toBe('transient');
+    ).toBe('rate_limited');
     expect(
       classifyEmailError(err({ responseCode: 421, response: '421 try later' }))
     ).toBe('transient');
@@ -82,7 +82,7 @@ describe('M5 Email Classifier & Config (unit)', () => {
       classifyEmailError(
         err({ responseCode: 452, response: '452 insufficient quota' })
       )
-    ).toBe('transient');
+    ).toBe('rate_limited');
     expect(classifyEmailError(err({ code: 'ECONNECTION' }))).toBe('transient');
     expect(classifyEmailError(err({ code: 'EAUTH' }))).toBe('transient');
     expect(classifyEmailError(new Error('plain error'))).toBe('transient');
@@ -102,6 +102,9 @@ describe('M5 Email Classifier & Config (unit)', () => {
     expect(() =>
       loadConfig({ ...base, EMAIL_WORKER_CONCURRENCY: 'abc' })
     ).toThrow('EMAIL_WORKER_CONCURRENCY must be a positive integer');
+    expect(() =>
+      loadConfig({ ...base, EMAIL_RATE_LIMIT_BACKOFF_MS: '0' })
+    ).toThrow('EMAIL_RATE_LIMIT_BACKOFF_MS must be a positive integer');
 
     const mockCfg = loadConfig({ ...base, EMAIL_DRIVER: 'mock' });
     expect(() => createEmailDriver(mockCfg)).not.toThrow();
@@ -744,6 +747,152 @@ describe('M5 Email Worker & Migration (integration)', () => {
     } finally {
       await emailWorker.close();
       await emailEvents.close();
+      await emailQueue.obliterate({ force: true });
+      await emailQueue.close();
+    }
+  }, 20000);
+
+  it('rate-limited retries via Worker.RateLimitError do not consume attempts (attempts: 2, 5 rate-limits then sent)', async () => {
+    const rlPrefix = `${basePrefix}_rl_backoff`;
+    const conn = getBullMQConnectionOptions(config.redisUrl);
+    const emailQueue = new Queue(EMAIL_QUEUE, {
+      connection: conn,
+      prefix: rlPrefix,
+    });
+    const emailEvents = new QueueEvents(EMAIL_QUEUE, {
+      connection: conn,
+      prefix: rlPrefix,
+    });
+    const mockDriver = createMockEmailDriver();
+    mockDriver.setRecipientBehavior('rl@example.com', 'rate_limit', 5);
+
+    const { eventId, certs } = await seedEventAndCerts(
+      'RateLimit Backoff Event',
+      '2026-12-29',
+      [{ name: 'RL User', email: 'rl@example.com', status: 'generated' }]
+    );
+    await createValidPdfForCert(
+      eventId,
+      certs[0].id,
+      'RL User',
+      'RateLimit Backoff Event'
+    );
+
+    const emailWorker = startEmailWorker({
+      pool,
+      redisUrl: config.redisUrl,
+      prefix: rlPrefix,
+      storageDir,
+      emailDriver: mockDriver,
+      concurrency: 1,
+      rateMax: 10,
+      rateDurationMs: 1000,
+      rateLimitBackoffMs: 50,
+    });
+
+    try {
+      await emailEvents.waitUntilReady();
+      const completed = waitForEvent(
+        emailEvents,
+        'completed',
+        ({ jobId }) => jobId === emailJobId(certs[0].id)
+      );
+
+      await emailQueue.add(
+        EMAIL_JOB_NAME,
+        { certificateId: certs[0].id },
+        {
+          jobId: emailJobId(certs[0].id),
+          attempts: 2,
+          backoff: { type: 'fixed', delay: 20 },
+        }
+      );
+
+      await completed;
+      const finishedJob = await emailQueue.getJob(emailJobId(certs[0].id));
+      // BullMQ v6.7.13 increments attemptsMade to 1 on completion; 5 rate-limits consumed 0 attempts.
+      expect(finishedJob.attemptsMade).toBe(1);
+
+      const {
+        rows: [row],
+      } = await pool.query(
+        'SELECT status, sent_at, error FROM certificates WHERE id = $1',
+        [certs[0].id]
+      );
+      expect(row.status).toBe('sent');
+      expect(row.sent_at).not.toBeNull();
+      expect(row.error).toBeNull();
+      expect(mockDriver.sentMessages).toHaveLength(1);
+    } finally {
+      await emailWorker.close();
+      await emailEvents.close();
+      await emailQueue.obliterate({ force: true });
+      await emailQueue.close();
+    }
+  }, 20000);
+
+  it('genuine transient error consumes attempts and ends failed with Email delivery failed', async () => {
+    const tfPrefix = `${basePrefix}_transfail`;
+    const conn = getBullMQConnectionOptions(config.redisUrl);
+    const emailQueue = new Queue(EMAIL_QUEUE, {
+      connection: conn,
+      prefix: tfPrefix,
+    });
+    const mockDriver = createMockEmailDriver();
+    mockDriver.setRecipientBehavior('transfail@example.com', 'transient');
+
+    const { eventId, certs } = await seedEventAndCerts(
+      'Transient Fail Event',
+      '2026-12-30',
+      [{ name: 'TF User', email: 'transfail@example.com', status: 'generated' }]
+    );
+    await createValidPdfForCert(
+      eventId,
+      certs[0].id,
+      'TF User',
+      'Transient Fail Event'
+    );
+
+    const emailWorker = startEmailWorker({
+      pool,
+      redisUrl: config.redisUrl,
+      prefix: tfPrefix,
+      storageDir,
+      emailDriver: mockDriver,
+      concurrency: 1,
+      rateMax: 10,
+      rateDurationMs: 1000,
+    });
+
+    try {
+      const failed = waitForEvent(
+        emailWorker,
+        'failed',
+        (job) =>
+          job?.id === emailJobId(certs[0].id) && job.attemptsMade >= 2
+      );
+
+      await emailQueue.add(
+        EMAIL_JOB_NAME,
+        { certificateId: certs[0].id },
+        {
+          jobId: emailJobId(certs[0].id),
+          attempts: 2,
+          backoff: { type: 'fixed', delay: 20 },
+        }
+      );
+
+      await failed;
+      const {
+        rows: [row],
+      } = await pool.query(
+        'SELECT status, error FROM certificates WHERE id = $1',
+        [certs[0].id]
+      );
+      expect(row.status).toBe('failed');
+      expect(row.error).toBe('Email delivery failed');
+    } finally {
+      await emailWorker.close();
       await emailQueue.obliterate({ force: true });
       await emailQueue.close();
     }

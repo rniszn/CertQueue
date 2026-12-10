@@ -15,8 +15,8 @@ export function createMockEmailDriver() {
   const behaviors = new Map();
   const attemptsByRecipient = new Map();
 
-  function setRecipientBehavior(email, mode) {
-    behaviors.set(String(email).toLowerCase(), mode);
+  function setRecipientBehavior(email, mode, times = Infinity) {
+    behaviors.set(String(email).toLowerCase(), { mode, times });
   }
 
   function reset() {
@@ -30,7 +30,10 @@ export function createMockEmailDriver() {
     const count = (attemptsByRecipient.get(key) || 0) + 1;
     attemptsByRecipient.set(key, count);
 
-    const mode = behaviors.get(key);
+    const entry = behaviors.get(key);
+    const mode = typeof entry === 'string' ? entry : entry?.mode;
+    const times = typeof entry === 'object' ? (entry.times ?? Infinity) : Infinity;
+
     if (mode === 'transient' || (mode === 'transient_once' && count === 1)) {
       throw makeSmtpError('Temporary SMTP failure', {
         code: 'ETIMEDOUT',
@@ -38,7 +41,7 @@ export function createMockEmailDriver() {
         response: '421 4.4.2 Temporary failure, try again later',
       });
     }
-    if (mode === 'rate_limit') {
+    if (mode === 'rate_limit' && count <= times) {
       throw makeSmtpError('SMTP rate limit', {
         code: 'EENVELOPE',
         responseCode: 550,

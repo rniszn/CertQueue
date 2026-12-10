@@ -22,6 +22,7 @@ export function startEmailWorker({
   concurrency = 2,
   rateMax = 1,
   rateDurationMs = 1000,
+  rateLimitBackoffMs = 10000,
 }) {
   const resolvedStorageDir = path.resolve(storageDir);
   const worker = new Worker(
@@ -30,7 +31,13 @@ export function startEmailWorker({
       const { certificateId } = job.data;
       return processEmailJob(
         certificateId,
-        { pool, storageDir: resolvedStorageDir, emailDriver },
+        {
+          pool,
+          storageDir: resolvedStorageDir,
+          emailDriver,
+          onRateLimit: (ms) => worker.rateLimit(ms),
+          rateLimitBackoffMs,
+        },
         job
       );
     },
@@ -93,6 +100,7 @@ if (isCli) {
       concurrency: config.emailWorkerConcurrency,
       rateMax: config.emailRateMax,
       rateDurationMs: config.emailRateDurationMs,
+      rateLimitBackoffMs: config.emailRateLimitBackoffMs,
     });
 
     console.log(

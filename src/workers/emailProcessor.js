@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { UnrecoverableError } from 'bullmq';
+import { UnrecoverableError, Worker } from 'bullmq';
 import { classifyEmailError } from '../email/classify.js';
 import { isValidPdfFile } from '../services/pdfGenerator.js';
 import { isFinalFailure } from './retry.js';
@@ -37,6 +37,13 @@ function safeErrorMessage(err) {
   }
 }
 
+function isRateLimitError(err) {
+  return (
+    err?.name === 'RateLimitError' ||
+    err?.message === 'bullmq:rateLimitExceeded'
+  );
+}
+
 /**
  * Processes a single email delivery job for certificateId.
  *
@@ -46,7 +53,7 @@ function safeErrorMessage(err) {
  */
 export async function processEmailJob(
   certificateId,
-  { pool, storageDir, emailDriver },
+  { pool, storageDir, emailDriver, onRateLimit, rateLimitBackoffMs = 10000 },
   job = null
 ) {
   const claimRes = await pool.query(
@@ -150,6 +157,15 @@ export async function processEmailJob(
       }
 
       const kind = classifyEmailError(sendErr);
+      if (kind === 'rate_limited') {
+        console.log(
+          `Email rate limited for certificate ${cert.id}, backing off ${rateLimitBackoffMs}ms`
+        );
+        if (typeof onRateLimit === 'function') {
+          await onRateLimit(rateLimitBackoffMs);
+        }
+        throw Worker.RateLimitError();
+      }
       if (kind === 'permanent') {
         const unrec = new UnrecoverableError('Email delivery rejected');
         unrec.code = sendErr?.code;
@@ -175,6 +191,10 @@ export async function processEmailJob(
 
     return { skipped: false, messageId };
   } catch (err) {
+    if (isRateLimitError(err)) {
+      throw err;
+    }
+
     console.error(
       `Email job failed for certificate ${cert.id} (code=${err?.code ?? 'none'}, responseCode=${err?.responseCode ?? 'none'})`
     );
