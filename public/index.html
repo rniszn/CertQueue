@@ -46,7 +46,7 @@
             <tr>
               <th>ID</th>
               <th>Event</th>
-              <th>Date</th>
+              <th class="date-col">Date</th>
               <th>Total</th>
               <th>Sent</th>
               <th>Failed</th>
@@ -120,6 +120,7 @@
         </div>
         <p id="retryMsg" class="status-msg"></p>
         <p id="failuresEmptyMsg" class="muted hidden">No failed certificates for this event.</p>
+        <p id="failuresCountMsg" class="muted hidden"></p>
         <div id="failuresWrap" class="table-wrap hidden">
           <table>
             <thead>

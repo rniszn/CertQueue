@@ -27,6 +27,7 @@
   const retryFailedBtn = document.getElementById('retryFailedBtn');
   const retryMsg = document.getElementById('retryMsg');
   const failuresEmptyMsg = document.getElementById('failuresEmptyMsg');
+  const failuresCountMsg = document.getElementById('failuresCountMsg');
   const failuresWrap = document.getElementById('failuresWrap');
   const failuresTableBody = document.getElementById('failuresTableBody');
 
@@ -54,9 +55,10 @@
     }
   }
 
-  function appendCell(row, text) {
+  function appendCell(row, text, className = '') {
     const td = document.createElement('td');
     td.textContent = text;
+    if (className) td.className = className;
     row.appendChild(td);
   }
 
@@ -127,7 +129,7 @@
       const tr = document.createElement('tr');
       appendCell(tr, String(ev.id));
       appendCell(tr, ev.name);
-      appendCell(tr, ev.event_date);
+      appendCell(tr, ev.event_date, 'date-col');
       appendCell(tr, String(ev.total));
       appendCell(tr, String(ev.counts.sent));
       appendCell(tr, String(ev.counts.failed));
@@ -174,11 +176,14 @@
 
     if (failures.length === 0) {
       failuresWrap.classList.add('hidden');
+      failuresCountMsg.classList.add('hidden');
       failuresEmptyMsg.classList.remove('hidden');
       return;
     }
 
     failuresEmptyMsg.classList.add('hidden');
+    failuresCountMsg.textContent = `Showing ${failures.length} of ${data.total ?? failures.length} failures`;
+    failuresCountMsg.classList.remove('hidden');
     failuresWrap.classList.remove('hidden');
     for (const item of failures) {
       const tr = document.createElement('tr');
@@ -328,6 +333,7 @@
       let kind = 'ok';
       if (res.skipped_ineligible > 0) {
         msg += ` Skipped ${res.skipped_ineligible} ineligible (these cannot be retried, e.g. unsupported characters or rejected recipient).`;
+        kind = 'warn';
       }
       if (res.enqueue_failed) {
         msg += ' Enqueue failed (Redis unavailable), but the reset rows are saved and the recovery sweeper will pick them up.';

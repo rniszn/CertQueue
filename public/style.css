@@ -215,6 +215,10 @@ th, td {
   border-bottom: 1px solid var(--border);
 }
 
+.date-col {
+  white-space: nowrap;
+}
+
 .muted {
   color: var(--muted);
   font-size: 0.9rem;
