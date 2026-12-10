@@ -10,6 +10,7 @@ import { runMigrations } from '../src/db/migrate.js';
 import { createRedisClient } from '../src/queue/redis.js';
 import { createProducer } from '../src/queue/producer.js';
 import { createApp } from '../src/app.js';
+import { createBasicAuth } from '../src/middleware/auth.js';
 import { resolveSafePdfPath } from '../src/services/pathGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -199,6 +200,52 @@ describe('M7 Dashboard, Auth, CSRF, and Endpoints', () => {
       .get('/events')
       .set('Authorization', AUTH_HEADER);
     expect(afterWindow.status).toBe(200);
+  });
+
+  it('evicts expired entries from failuresByIp when map exceeds 1000 entries', () => {
+    let fakeNow = 1000;
+    const failuresByIp = new Map();
+    const middleware = createBasicAuth({
+      user: TEST_AUTH.user,
+      pass: TEST_AUTH.pass,
+      windowMs: 60000,
+      failuresByIp,
+      now: () => fakeNow,
+    });
+
+    const makeRes = () => ({
+      headers: {},
+      statusCode: 200,
+      setHeader(k, v) {
+        this.headers[k] = v;
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json() {
+        return this;
+      },
+    });
+
+    for (let i = 0; i < 1001; i++) {
+      middleware(
+        { ip: `10.0.${Math.floor(i / 255)}.${i % 255}`, get: () => WRONG_AUTH_HEADER },
+        makeRes(),
+        () => {}
+      );
+    }
+    expect(failuresByIp.size).toBe(1001);
+
+    // Advance past window and send one more request to trigger lazy eviction
+    fakeNow += 61000;
+    middleware(
+      { ip: '192.168.1.50', get: () => WRONG_AUTH_HEADER },
+      makeRes(),
+      () => {}
+    );
+    expect(failuresByIp.size).toBe(1);
+    expect(failuresByIp.has('192.168.1.50')).toBe(true);
   });
 
   it('requires X-CertQueue-Client: 1 on POST (403 otherwise) and returns 401 before 403 when unauthenticated', async () => {

@@ -37,6 +37,8 @@ export function createBasicAuth({
   pass,
   maxFailures = 10,
   windowMs = 60000,
+  maxTrackedIps = 1000,
+  failuresByIp = new Map(),
   now = () => Date.now(),
 }) {
   if (!user || !pass) {
@@ -45,11 +47,19 @@ export function createBasicAuth({
 
   const expectedUserHash = sha256(user);
   const expectedPassHash = sha256(pass);
-  const failuresByIp = new Map();
 
   return function basicAuth(req, res, next) {
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const current = now();
+
+    if (failuresByIp.size > maxTrackedIps) {
+      for (const [trackedIp, trackedEntry] of failuresByIp) {
+        if (current >= trackedEntry.resetAt) {
+          failuresByIp.delete(trackedIp);
+        }
+      }
+    }
+
     let entry = failuresByIp.get(ip);
 
     if (entry && current >= entry.resetAt) {
@@ -64,10 +74,15 @@ export function createBasicAuth({
     }
 
     const parsed = parseBasicHeader(req.get('Authorization'));
-    const valid =
-      parsed !== null &&
-      crypto.timingSafeEqual(expectedUserHash, sha256(parsed.user)) &&
-      crypto.timingSafeEqual(expectedPassHash, sha256(parsed.pass));
+    const userMatch =
+      parsed !== null
+        ? crypto.timingSafeEqual(expectedUserHash, sha256(parsed.user))
+        : false;
+    const passMatch =
+      parsed !== null
+        ? crypto.timingSafeEqual(expectedPassHash, sha256(parsed.pass))
+        : false;
+    const valid = Boolean(userMatch & passMatch);
 
     if (valid) {
       return next();
