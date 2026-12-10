@@ -1,7 +1,8 @@
-import path from 'node:path';
+
 import { UnrecoverableError, Worker } from 'bullmq';
 import { classifyEmailError } from '../email/classify.js';
 import { isValidPdfFile } from '../services/pdfGenerator.js';
+import { resolveSafePdfPath } from '../services/pathGuard.js';
 import { isFinalFailure } from './retry.js';
 
 let loggedAuthError = false;
@@ -107,9 +108,9 @@ export async function processEmailJob(
       throw new UnrecoverableError('Certificate PDF missing');
     }
 
-    const absRoot = path.resolve(storageDir);
-    const absPdfPath = path.resolve(absRoot, cert.pdf_path);
-    if (!absPdfPath.startsWith(absRoot + path.sep)) {
+    const absPdfPath = resolveSafePdfPath(storageDir, cert.pdf_path);
+
+    if (!absPdfPath) {
       throw new UnrecoverableError('Certificate PDF missing');
     }
 
