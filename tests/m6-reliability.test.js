@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import request from 'supertest';
 import { QueueEvents, UnrecoverableError, Worker } from 'bullmq';
 import { loadConfig } from '../src/config/env.js';
@@ -67,6 +67,15 @@ describe('M6 Reliability & Recovery', () => {
     pool = createPool(config.databaseUrlTest);
     redis = createRedisClient(config.redisUrl);
     storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'certqueue-m6-'));
+  });
+
+  afterEach(async () => {
+    if (pool && createdEventIds.length > 0) {
+      await pool.query('DELETE FROM events WHERE id = ANY($1::int[])', [
+        createdEventIds,
+      ]);
+      createdEventIds.length = 0;
+    }
   });
 
   afterAll(async () => {
@@ -292,25 +301,16 @@ describe('M6 Reliability & Recovery', () => {
       [certs[0].id]
     );
 
-    const pdfWorker = startPdfWorker({
-      pool,
-      redisUrl: config.redisUrl,
-      prefix: pfx,
-      storageDir,
-      concurrency: 1,
-    });
-    const emailWorker = startEmailWorker({
-      pool,
-      redisUrl: config.redisUrl,
-      prefix: pfx,
-      storageDir,
-      emailDriver: mockDriver,
-      concurrency: 1,
-      rateMax: 10,
-      rateDurationMs: 1000,
-    });
-
+    let pdfWorker;
+    let emailWorker;
     try {
+      const summary = await runRecoveryOnce({
+        pool,
+        producer,
+        staleAfterMs: 60000,
+      });
+      expect(summary.recovered).toBeGreaterThanOrEqual(1);
+
       await emailEvents.waitUntilReady();
       const done = waitForEvent(
         emailEvents,
@@ -318,12 +318,23 @@ describe('M6 Reliability & Recovery', () => {
         ({ jobId }) => jobId === emailJobId(certs[0].id)
       );
 
-      const summary = await runRecoveryOnce({
+      pdfWorker = startPdfWorker({
         pool,
-        producer,
-        staleAfterMs: 60000,
+        redisUrl: config.redisUrl,
+        prefix: pfx,
+        storageDir,
+        concurrency: 1,
       });
-      expect(summary.recovered).toBeGreaterThanOrEqual(1);
+      emailWorker = startEmailWorker({
+        pool,
+        redisUrl: config.redisUrl,
+        prefix: pfx,
+        storageDir,
+        emailDriver: mockDriver,
+        concurrency: 1,
+        rateMax: 10,
+        rateDurationMs: 1000,
+      });
 
       await done;
       const {
@@ -333,8 +344,8 @@ describe('M6 Reliability & Recovery', () => {
       ]);
       expect(row.status).toBe('sent');
     } finally {
-      await emailWorker.close();
-      await pdfWorker.close();
+      if (emailWorker) await emailWorker.close();
+      if (pdfWorker) await pdfWorker.close();
       await emailEvents.close();
       await Promise.allSettled([
         pdfQueue.obliterate({ force: true }),
@@ -549,33 +560,25 @@ describe('M6 Reliability & Recovery', () => {
     ]);
     await producer.enqueuePending(eventId);
 
-    // Delete only the PDF child job from Redis, leaving email parent in waiting-children
-    const pdfJob = await pdfQueue.getJob(pdfJobId(certs[0].id));
-    await pdfJob.remove();
+    // Delete only the PDF child key in Redis, leaving email parent in waiting-children
+    await redis.del(`${pfx}:${PDF_QUEUE}:${pdfJobId(certs[0].id)}`);
+    const emailJobBefore = await emailQueue.getJob(emailJobId(certs[0].id));
+    expect(await emailJobBefore.getState()).toBe('waiting-children');
     await pool.query(
       "UPDATE certificates SET updated_at = NOW() - interval '5 minutes' WHERE id = $1",
       [certs[0].id]
     );
 
-    const pdfWorker = startPdfWorker({
-      pool,
-      redisUrl: config.redisUrl,
-      prefix: pfx,
-      storageDir,
-      concurrency: 1,
-    });
-    const emailWorker = startEmailWorker({
-      pool,
-      redisUrl: config.redisUrl,
-      prefix: pfx,
-      storageDir,
-      emailDriver: mockDriver,
-      concurrency: 1,
-      rateMax: 10,
-      rateDurationMs: 1000,
-    });
-
+    let pdfWorker;
+    let emailWorker;
     try {
+      const summary = await runRecoveryOnce({
+        pool,
+        producer,
+        staleAfterMs: 60000,
+      });
+      expect(summary.recovered).toBeGreaterThanOrEqual(1);
+
       await emailEvents.waitUntilReady();
       const done = waitForEvent(
         emailEvents,
@@ -583,12 +586,23 @@ describe('M6 Reliability & Recovery', () => {
         ({ jobId }) => jobId === emailJobId(certs[0].id)
       );
 
-      const summary = await runRecoveryOnce({
+      pdfWorker = startPdfWorker({
         pool,
-        producer,
-        staleAfterMs: 60000,
+        redisUrl: config.redisUrl,
+        prefix: pfx,
+        storageDir,
+        concurrency: 1,
       });
-      expect(summary.recovered).toBeGreaterThanOrEqual(1);
+      emailWorker = startEmailWorker({
+        pool,
+        redisUrl: config.redisUrl,
+        prefix: pfx,
+        storageDir,
+        emailDriver: mockDriver,
+        concurrency: 1,
+        rateMax: 10,
+        rateDurationMs: 1000,
+      });
 
       await done;
       const {
@@ -598,8 +612,8 @@ describe('M6 Reliability & Recovery', () => {
       ]);
       expect(row.status).toBe('sent');
     } finally {
-      await emailWorker.close();
-      await pdfWorker.close();
+      if (emailWorker) await emailWorker.close();
+      if (pdfWorker) await pdfWorker.close();
       await emailEvents.close();
       await Promise.allSettled([
         pdfQueue.obliterate({ force: true }),
@@ -642,6 +656,11 @@ describe('M6 Reliability & Recovery', () => {
         certs[0].id,
       ]);
       expect(afterFail.status).toBe('pending');
+
+      await pool.query(
+        "UPDATE certificates SET updated_at = NOW() - interval '5 minutes' WHERE id = $1",
+        [certs[0].id]
+      );
 
       const second = await runRecoveryOnce({
         pool,
