@@ -42,7 +42,6 @@ export function createApp({
 
   const app = express();
   app.use(securityHeaders);
-  app.use(express.json({ limit: '10kb' }));
 
   // Public health check (no auth required)
   app.get('/health', async (_req, res) => {
@@ -72,6 +71,9 @@ export function createApp({
       })
     );
   }
+
+  // Parse JSON only after Basic Auth so unauthenticated bodies are never parsed
+  app.use(express.json({ limit: '10kb' }));
 
   // CSRF defence on all mutating requests (irrelevant under /admin since bull-board is read-only)
   app.use(requireClientHeader);

@@ -207,6 +207,12 @@ describe('M7 Dashboard, Auth, CSRF, and Endpoints', () => {
       .send({ name: 'Unauth Event', event_date: '2026-12-10' });
     expect(unauthedPost.status).toBe(401);
 
+    const unauthedMalformed = await request(app)
+      .post('/events')
+      .set('Content-Type', 'application/json')
+      .send('{bad json');
+    expect(unauthedMalformed.status).toBe(401);
+
     const missingHeader = await request(app)
       .post('/events')
       .set('Authorization', AUTH_HEADER)
