@@ -54,6 +54,8 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 9. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
    `npm test`
 
+   *(Note: `vitest.config.js` sets `fileParallelism: false` so test files run sequentially — the recovery sweeper scans all stale rows across the shared test database, so parallel files could otherwise see each other's temporary rows.)*
+
 ## Design Notes
 
 - **Claim-first enqueuing:** `enqueuePending()` atomically updates up to 500 `pending` rows to `queued` in PostgreSQL (`FOR UPDATE SKIP LOCKED`) *before* calling `flowProducer.addBulk()`. This prevents a fast worker from seeing a row still marked `pending` and keeps concurrent `enqueuePending` calls from double-claiming the same certificates.
