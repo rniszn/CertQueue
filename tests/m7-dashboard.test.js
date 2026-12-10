@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { loadConfig } from '../src/config/env.js';
 import { createPool } from '../src/db/pool.js';
@@ -11,6 +11,7 @@ import { createRedisClient } from '../src/queue/redis.js';
 import { createProducer } from '../src/queue/producer.js';
 import { createApp } from '../src/app.js';
 import { createBasicAuth } from '../src/middleware/auth.js';
+import { processPdfJob } from '../src/workers/pdfProcessor.js';
 import { resolveSafePdfPath } from '../src/services/pathGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -448,5 +449,47 @@ describe('M7 Dashboard, Auth, CSRF, and Endpoints', () => {
       'utf8'
     );
     expect(appJs).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
+  });
+
+  it('PDF processor logs only safe messages with no stack trace or participant name on failure', async () => {
+    const eventId = await seedEvent('Safe Log Event');
+    const {
+      rows: [cert],
+    } = await pool.query(
+      `INSERT INTO certificates (event_id, name, email, status)
+       VALUES ($1, 'Secret Participant Name', 'secret@example.test', 'queued')
+       RETURNING id`,
+      [eventId]
+    );
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      await expect(
+        processPdfJob(cert.id, {
+          pool,
+          storageDir,
+          generatePdf: async () => {
+            throw new Error('Crash for Secret Participant Name <secret@example.test>');
+          },
+        })
+      ).rejects.toThrow();
+
+      const allOutput = [...errSpy.mock.calls, ...logSpy.mock.calls]
+        .flat()
+        .map(String)
+        .join('\n');
+
+      expect(allOutput).toContain(
+        `PDF job failed for certificate ${cert.id} (event ${eventId}): PDF generation failed`
+      );
+      expect(allOutput).not.toContain('Secret Participant Name');
+      expect(allOutput).not.toContain('secret@example.test');
+      expect(allOutput).not.toContain('at generatePdf');
+    } finally {
+      errSpy.mockRestore();
+      logSpy.mockRestore();
+    }
   });
 });

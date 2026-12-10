@@ -5,7 +5,7 @@ import { loadConfig } from '../config/env.js';
 import { createPool, checkDbHealth } from '../db/pool.js';
 import { PDF_QUEUE } from '../queue/constants.js';
 import { getBullMQConnectionOptions } from '../queue/redis.js';
-import { processPdfJob } from './pdfProcessor.js';
+import { processPdfJob, safeErrorMessage } from './pdfProcessor.js';
 
 /**
  * Starts a BullMQ Worker for the PDF generation queue.
@@ -37,13 +37,13 @@ export function startPdfWorker({
   );
 
   worker.on('error', (err) => {
-    console.error('PDF worker error:', err);
+    console.error(`PDF worker error (code=${err?.code ?? 'none'})`);
   });
 
   worker.on('failed', (job, err) => {
     const certId = job?.data?.certificateId ?? 'unknown';
     console.error(
-      `PDF job ${job?.id ?? 'unknown'} failed for certificate ${certId}: ${err.message}`
+      `PDF job ${job?.id ?? 'unknown'} failed for certificate ${certId}: ${safeErrorMessage(err)}`
     );
   });
 
