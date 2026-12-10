@@ -75,6 +75,7 @@ export async function runRecoveryOnce({
   staleAfterMs = 120000,
   pageSize = 500,
   runBudgetMs = 30000,
+  startAfterId = 0,
 }) {
   const lockClient = await pool.connect();
   let acquired = false;
@@ -100,12 +101,14 @@ export async function runRecoveryOnce({
       skippedActive: 0,
       failed: 0,
       redisError: false,
+      nextCursor: 0,
     };
   }
 
   const { pdfQueue, emailQueue } = producer.getQueues();
   const startTime = Date.now();
-  let lastId = 0;
+  let lastId = startAfterId;
+  let budgetExceeded = false;
   let scanned = 0;
   let recovered = 0;
   let skippedActive = 0;
@@ -113,7 +116,12 @@ export async function runRecoveryOnce({
   let redisError = false;
 
   try {
-    while (Date.now() - startTime < runBudgetMs) {
+    while (true) {
+      if (Date.now() - startTime >= runBudgetMs) {
+        budgetExceeded = true;
+        break;
+      }
+
       const { rows } = await pool.query(
         `SELECT id, event_id, status
          FROM certificates
@@ -128,7 +136,6 @@ export async function runRecoveryOnce({
       if (rows.length === 0) {
         break;
       }
-      lastId = rows[rows.length - 1].id;
       scanned += rows.length;
 
       let inspected;
@@ -144,10 +151,12 @@ export async function runRecoveryOnce({
 
       for (const item of inspected) {
         if (Date.now() - startTime >= runBudgetMs) {
+          budgetExceeded = true;
           break;
         }
 
         const { row, pdfJob, emailJob, pdfState, emailState } = item;
+        lastId = row.id;
 
         if (pdfState === 'active' || emailState === 'active') {
           skippedActive += 1;
@@ -263,7 +272,7 @@ export async function runRecoveryOnce({
         }
       }
 
-      if (redisError) {
+      if (redisError || budgetExceeded) {
         break;
       }
     }
@@ -281,6 +290,7 @@ export async function runRecoveryOnce({
     skippedActive,
     failed,
     redisError,
+    nextCursor: budgetExceeded ? lastId : 0,
   };
 }
 
@@ -316,16 +326,19 @@ if (isCli) {
     }
 
     let running = false;
+    let cursor = 0;
     const tick = async () => {
       if (running) return;
       running = true;
       try {
-        await runRecoveryOnce({
+        const summary = await runRecoveryOnce({
           pool,
           producer,
           staleAfterMs: config.recoveryStaleAfterMs,
           runBudgetMs: config.recoveryRunBudgetMs,
+          startAfterId: cursor,
         });
+        cursor = summary.nextCursor ?? 0;
       } catch (err) {
         console.error(
           `Recovery tick error (code=${err?.code ?? 'none'})`

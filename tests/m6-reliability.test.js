@@ -825,4 +825,70 @@ describe('M6 Reliability & Recovery', () => {
       await producer.close();
     }
   });
+
+  it('consecutive recovery runs advance the cursor under a tiny budget and cover all stale rows', async () => {
+    const pfx = `${basePrefix}_cursor`;
+    const producer = createProducer({
+      pool,
+      redisUrl: config.redisUrl,
+      prefix: pfx,
+    });
+    const { pdfQueue, emailQueue } = producer.getQueues();
+
+    const rows = Array.from({ length: 8 }, (_, idx) => ({
+      name: `Cursor ${idx + 1}`,
+      email: `cursor${idx + 1}@example.com`,
+      status: 'queued',
+    }));
+    const { certs } = await seedEventAndCerts('Cursor Event', rows);
+
+    // Wrap enqueueFlowsForIds with a small delay so a 40ms budget runs out mid-backlog
+    const slowProducer = {
+      ...producer,
+      async enqueueFlowsForIds(ids) {
+        await new Promise((r) => setTimeout(r, 25));
+        return producer.enqueueFlowsForIds(ids);
+      },
+    };
+
+    try {
+      const cursors = [];
+      let cursor = 0;
+      let totalRecovered = 0;
+      let passes = 0;
+
+      do {
+        const summary = await runRecoveryOnce({
+          pool,
+          producer: slowProducer,
+          staleAfterMs: 60000,
+          pageSize: 2,
+          runBudgetMs: 40,
+          startAfterId: cursor,
+        });
+        passes += 1;
+        cursors.push(summary.nextCursor);
+        totalRecovered += summary.recovered;
+        cursor = summary.nextCursor;
+      } while (cursor !== 0 && passes < 20);
+
+      expect(passes).toBeGreaterThan(1);
+      expect(cursors[0]).toBeGreaterThan(0);
+      expect(cursor).toBe(0);
+      expect(totalRecovered).toBe(8);
+
+      for (const c of certs) {
+        const pdfJob = await pdfQueue.getJob(pdfJobId(c.id));
+        const emailJob = await emailQueue.getJob(emailJobId(c.id));
+        expect(pdfJob).not.toBeNull();
+        expect(emailJob).not.toBeNull();
+      }
+    } finally {
+      await Promise.allSettled([
+        pdfQueue.obliterate({ force: true }),
+        emailQueue.obliterate({ force: true }),
+      ]);
+      await producer.close();
+    }
+  });
 });
