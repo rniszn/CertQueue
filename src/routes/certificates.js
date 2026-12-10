@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 import express from 'express';
 import { isValidPdfFile } from '../services/pdfGenerator.js';
 import { resolveSafePdfPath } from '../services/pathGuard.js';
@@ -56,14 +57,14 @@ export function createCertificatesRouter({ pool, storageDir }) {
       );
 
       const stream = fs.createReadStream(absPdfPath);
-      stream.on('error', (err) => {
+      return pipeline(stream, res, (err) => {
+        if (!err) return;
         if (!res.headersSent) {
           next(err);
         } else {
           res.destroy(err);
         }
       });
-      return stream.pipe(res);
     } catch (err) {
       return next(err);
     }
