@@ -17,6 +17,14 @@ import {
 import { createApp } from '../src/app.js';
 
 const config = loadConfig();
+const TEST_AUTH = { user: 'admin', pass: 'test-pass' };
+const AUTH_HEADER = 'Basic ' + Buffer.from('admin:test-pass').toString('base64');
+function authed(targetApp) {
+  return {
+    get: (u) => request(targetApp).get(u).set('Authorization', AUTH_HEADER),
+    post: (u) => request(targetApp).post(u).set('Authorization', AUTH_HEADER).set('X-CertQueue-Client', '1'),
+  };
+}
 
 if (!config.databaseUrlTest) {
   throw new Error('DATABASE_URL_TEST must be set to run tests.');
@@ -39,7 +47,7 @@ describe('M3 Producer & Progress', () => {
       redisUrl: config.redisUrl,
       prefix,
     });
-    app = createApp({ pool, redis, producer });
+    app = createApp({ pool, redis, producer, auth: TEST_AUTH });
   });
 
   afterAll(async () => {
@@ -65,7 +73,7 @@ describe('M3 Producer & Progress', () => {
   });
 
   async function createEvent(name = 'M3 Test Event') {
-    const res = await request(app)
+    const res = await authed(app)
       .post('/events')
       .send({ name, event_date: '2026-12-20' });
     expect(res.status).toBe(201);
@@ -82,7 +90,7 @@ describe('M3 Producer & Progress', () => {
       'Carol,carol@example.com',
     ].join('\n');
 
-    const uploadRes = await request(app)
+    const uploadRes = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', Buffer.from(csv), {
         filename: 'three.csv',
@@ -124,7 +132,7 @@ describe('M3 Producer & Progress', () => {
     expect(secondEnqueue).toEqual({ enqueued: 0, enqueue_failed: false });
 
     // Re-uploading the same file enqueues nothing new
-    const reupload = await request(app)
+    const reupload = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', Buffer.from(csv), {
         filename: 'three.csv',
@@ -307,12 +315,12 @@ describe('M3 Producer & Progress', () => {
         throw new Error('Redis down');
       },
     };
-    const failingApp = createApp({ pool, redis, producer: failingProducer });
+    const failingApp = createApp({ pool, redis, producer: failingProducer, auth: TEST_AUTH });
 
     const eventId = await createEvent('Failing Producer Event');
     const csv = 'name,email\nGrace,grace@example.com\n';
 
-    const uploadRes = await request(failingApp)
+    const uploadRes = await authed(failingApp)
       .post(`/events/${eventId}/upload`)
       .attach('file', Buffer.from(csv), {
         filename: 'grace.csv',
@@ -381,7 +389,7 @@ describe('M3 Producer & Progress', () => {
       [eventId]
     );
 
-    const res = await request(app).get(`/events/${eventId}/progress`);
+    const res = await authed(app).get(`/events/${eventId}/progress`);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       event_id: eventId,
@@ -394,10 +402,10 @@ describe('M3 Producer & Progress', () => {
       ),
     });
 
-    const notFound = await request(app).get('/events/999999/progress');
+    const notFound = await authed(app).get('/events/999999/progress');
     expect(notFound.status).toBe(404);
 
-    const badId = await request(app).get('/events/abc/progress');
+    const badId = await authed(app).get('/events/abc/progress');
     expect(badId.status).toBe(400);
   });
 });

@@ -83,7 +83,7 @@ export function createApp({
     createCertificatesRouter({ pool, storageDir })
   );
 
-  if (producer) {
+  if (producer && typeof producer.getQueues === 'function') {
     const serverAdapter = new ExpressAdapter();
     serverAdapter.setBasePath('/admin/queues');
     const { pdfQueue, emailQueue } = producer.getQueues();

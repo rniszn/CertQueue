@@ -716,7 +716,9 @@ describe('M6 Reliability & Recovery', () => {
       prefix: pfx,
     });
     const { pdfQueue, emailQueue } = producer.getQueues();
-    const app = createApp({ pool, redis, producer });
+    const TEST_AUTH = { user: 'admin', pass: 'test-pass' };
+    const AUTH_HEADER = `Basic ${Buffer.from('admin:test-pass').toString('base64')}`;
+    const app = createApp({ pool, redis, producer, auth: TEST_AUTH });
 
     const { eventId, certs } = await seedEventAndCerts('Retry API Event', [
       {
@@ -752,7 +754,10 @@ describe('M6 Reliability & Recovery', () => {
     ]);
 
     try {
-      const first = await request(app).post(`/events/${eventId}/retry-failed`);
+      const first = await request(app)
+        .post(`/events/${eventId}/retry-failed`)
+        .set('Authorization', AUTH_HEADER)
+        .set('X-CertQueue-Client', '1');
       expect(first.status).toBe(200);
       expect(first.body).toEqual({
         reset: 3,
@@ -780,7 +785,10 @@ describe('M6 Reliability & Recovery', () => {
       });
 
       // Idempotent second call
-      const second = await request(app).post(`/events/${eventId}/retry-failed`);
+      const second = await request(app)
+        .post(`/events/${eventId}/retry-failed`)
+        .set('Authorization', AUTH_HEADER)
+        .set('X-CertQueue-Client', '1');
       expect(second.status).toBe(200);
       expect(second.body).toEqual({
         reset: 0,
@@ -806,7 +814,9 @@ describe('M6 Reliability & Recovery', () => {
         return { enqueued: 0, enqueue_failed: true };
       },
     };
-    const app = createApp({ pool, redis, producer: failingProducer });
+    const TEST_AUTH = { user: 'admin', pass: 'test-pass' };
+    const AUTH_HEADER = `Basic ${Buffer.from('admin:test-pass').toString('base64')}`;
+    const app = createApp({ pool, redis, producer: failingProducer, auth: TEST_AUTH });
 
     const { eventId } = await seedEventAndCerts('Retry Fail Event', [
       {
@@ -817,7 +827,10 @@ describe('M6 Reliability & Recovery', () => {
       },
     ]);
 
-    const res = await request(app).post(`/events/${eventId}/retry-failed`);
+    const res = await request(app)
+      .post(`/events/${eventId}/retry-failed`)
+      .set('Authorization', AUTH_HEADER)
+      .set('X-CertQueue-Client', '1');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       reset: 1,
