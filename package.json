@@ -11,6 +11,7 @@
     "worker:pdf": "node src/workers/pdfWorker.js",
     "worker:email": "node src/workers/emailWorker.js",
     "recovery": "node src/workers/recovery.js",
+    "demo:seed": "node src/scripts/demoSeed.js",
     "sample:pdf": "node src/scripts/generateSamples.js",
     "test": "vitest run",
     "docker:up": "docker compose up -d",
