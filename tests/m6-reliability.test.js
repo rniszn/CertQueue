@@ -758,6 +758,7 @@ describe('M6 Reliability & Recovery', () => {
         reset: 3,
         skipped_ineligible: 2,
         enqueued: 3,
+        enqueue_failed: false,
       });
 
       const { rows } = await pool.query(
@@ -785,6 +786,7 @@ describe('M6 Reliability & Recovery', () => {
         reset: 0,
         skipped_ineligible: 2,
         enqueued: 0,
+        enqueue_failed: false,
       });
     } finally {
       await Promise.allSettled([
@@ -793,6 +795,42 @@ describe('M6 Reliability & Recovery', () => {
       ]);
       await producer.close();
     }
+  });
+
+  it('POST /events/:id/retry-failed returns enqueue_failed true when enqueue fails', async () => {
+    const failingProducer = {
+      async removeJobsForCertificate() {
+        throw new Error('Redis connection refused');
+      },
+      async enqueuePending() {
+        return { enqueued: 0, enqueue_failed: true };
+      },
+    };
+    const app = createApp({ pool, redis, producer: failingProducer });
+
+    const { eventId } = await seedEventAndCerts('Retry Fail Event', [
+      {
+        name: 'Retry Fail User',
+        email: 'rfail@example.com',
+        status: 'failed',
+        error: 'Email delivery failed',
+      },
+    ]);
+
+    const res = await request(app).post(`/events/${eventId}/retry-failed`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      reset: 1,
+      skipped_ineligible: 0,
+      enqueued: 0,
+      enqueue_failed: true,
+    });
+
+    const { rows } = await pool.query(
+      'SELECT status, error FROM certificates WHERE event_id = $1',
+      [eventId]
+    );
+    expect(rows).toEqual([{ status: 'pending', error: null }]);
   });
 
   it('retention settings are present on both PDF and email jobs', async () => {

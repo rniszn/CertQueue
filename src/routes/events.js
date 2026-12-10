@@ -234,15 +234,22 @@ export function createEventsRouter({ pool, producer = null }) {
 
       const resetIds = resetRows.map((row) => row.id);
       let enqueued = 0;
+      let enqueueFailed = false;
 
       if (producer && resetIds.length > 0) {
         try {
-          for (const id of resetIds) {
-            await producer.removeJobsForCertificate(id);
+          for (let i = 0; i < resetIds.length; i += 50) {
+            const batch = resetIds.slice(i, i + 50);
+            await Promise.all(
+              batch.map((id) => producer.removeJobsForCertificate(id))
+            );
           }
           const enqueueResult = await producer.enqueuePending(req.eventId);
           enqueued = enqueueResult.enqueued;
+          enqueueFailed = Boolean(enqueueResult.enqueue_failed);
         } catch (err) {
+          enqueued = 0;
+          enqueueFailed = true;
           console.error(
             `Retry-failed enqueue error for event ${req.eventId} (code=${err?.code ?? 'none'})`
           );
@@ -253,6 +260,7 @@ export function createEventsRouter({ pool, producer = null }) {
         reset: resetIds.length,
         skipped_ineligible: ineligibleRow.count,
         enqueued,
+        enqueue_failed: enqueueFailed,
       });
     } catch (err) {
       return next(err);
