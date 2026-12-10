@@ -29,7 +29,7 @@ export function loadConfig(env = process.env) {
     }
   }
 
-  return Object.freeze({
+  const config = Object.freeze({
     nodeEnv: env.NODE_ENV || 'development',
     port: Number(env.PORT) || 3000,
     databaseUrl: env.DATABASE_URL.trim(),
@@ -63,6 +63,19 @@ export function loadConfig(env = process.env) {
     recoveryStaleAfterMs: parsePositiveInt(env, 'RECOVERY_STALE_AFTER_MS', 120000),
     recoveryRunBudgetMs: parsePositiveInt(env, 'RECOVERY_RUN_BUDGET_MS', 30000),
   });
+
+  if (
+    config.nodeEnv === 'production' &&
+    (!config.basicAuthUser ||
+      !config.basicAuthPass ||
+      config.basicAuthPass === 'changeme')
+  ) {
+    throw new Error(
+      'BASIC_AUTH_USER and a non-default BASIC_AUTH_PASS must be set when NODE_ENV=production'
+    );
+  }
+
+  return config;
 }
 
 /**
