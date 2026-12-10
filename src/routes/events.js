@@ -2,7 +2,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { CsvValidationError, parseAndValidateCsv } from '../services/csvValidator.js';
-import { ALL_STATUSES } from '../queue/constants.js';
+import { ALL_STATUSES, RETRYABLE_ERRORS } from '../queue/constants.js';
 
 const MAX_EVENT_ID = 2147483647;
 const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024;
@@ -203,6 +203,56 @@ export function createEventsRouter({ pool, producer = null }) {
         event_id: req.eventId,
         total,
         counts,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.post('/:id/retry-failed', ensureEventExists, async (req, res, next) => {
+    try {
+      const {
+        rows: [ineligibleRow],
+      } = await pool.query(
+        `SELECT COUNT(*)::int AS count
+         FROM certificates
+         WHERE event_id = $1
+           AND status = 'failed'
+           AND (error IS NULL OR error <> ALL($2::text[]))`,
+        [req.eventId, RETRYABLE_ERRORS]
+      );
+
+      const { rows: resetRows } = await pool.query(
+        `UPDATE certificates
+         SET status = 'pending', error = NULL, updated_at = NOW()
+         WHERE event_id = $1
+           AND status = 'failed'
+           AND error = ANY($2::text[])
+         RETURNING id`,
+        [req.eventId, RETRYABLE_ERRORS]
+      );
+
+      const resetIds = resetRows.map((row) => row.id);
+      let enqueued = 0;
+
+      if (producer && resetIds.length > 0) {
+        try {
+          for (const id of resetIds) {
+            await producer.removeJobsForCertificate(id);
+          }
+          const enqueueResult = await producer.enqueuePending(req.eventId);
+          enqueued = enqueueResult.enqueued;
+        } catch (err) {
+          console.error(
+            `Retry-failed enqueue error for event ${req.eventId} (code=${err?.code ?? 'none'})`
+          );
+        }
+      }
+
+      return res.status(200).json({
+        reset: resetIds.length,
+        skipped_ineligible: ineligibleRow.count,
+        enqueued,
       });
     } catch (err) {
       return next(err);
