@@ -10,6 +10,7 @@
     "migrate": "node src/db/migrate.js",
     "worker:pdf": "node src/workers/pdfWorker.js",
     "worker:email": "node src/workers/emailWorker.js",
+    "recovery": "node src/workers/recovery.js",
     "sample:pdf": "node src/scripts/generateSamples.js",
     "test": "vitest run",
     "docker:up": "docker compose up -d",

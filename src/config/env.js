@@ -59,6 +59,9 @@ export function loadConfig(env = process.env) {
       20
     ),
     emailWorkerConcurrency: parsePositiveInt(env, 'EMAIL_WORKER_CONCURRENCY', 2),
+    recoveryIntervalMs: parsePositiveInt(env, 'RECOVERY_INTERVAL_MS', 60000),
+    recoveryStaleAfterMs: parsePositiveInt(env, 'RECOVERY_STALE_AFTER_MS', 120000),
+    recoveryRunBudgetMs: parsePositiveInt(env, 'RECOVERY_RUN_BUDGET_MS', 30000),
   });
 }
 
