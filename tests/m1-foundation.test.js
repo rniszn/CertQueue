@@ -26,7 +26,7 @@ describe('M1 Foundation', () => {
     await runMigrations(config.databaseUrlTest);
     pool = createPool(config.databaseUrlTest);
     redis = createRedisClient(config.redisUrl);
-    app = createApp({ pool, redis });
+    app = createApp({ pool, redis, auth: { user: 'admin', pass: 'test-pass' } });
   });
 
   afterAll(async () => {

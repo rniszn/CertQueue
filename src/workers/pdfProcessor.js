@@ -14,7 +14,7 @@ export { isFinalFailure };
  * Returns only fixed, known error messages so raw library/DB errors (which may contain
  * participant names, emails, or absolute paths) are never stored in PostgreSQL.
  */
-function safeErrorMessage(err) {
+export function safeErrorMessage(err) {
   switch (err?.message) {
     case UNSUPPORTED_CHAR_MESSAGE:
       return UNSUPPORTED_CHAR_MESSAGE;
@@ -102,8 +102,8 @@ export async function processPdfJob(
     return { skipped: false, reused: alreadyValid, pdfPath: relPath };
   } catch (err) {
     console.error(
-      `PDF job failed for certificate ${cert.id} (event ${cert.event_id}):`,
-      err
+      `PDF job failed for certificate ${cert.id} (event ${cert.event_id}): ${safeErrorMessage(err)}`
+
     );
 
     if (isFinalFailure(job, err)) {

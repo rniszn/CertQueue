@@ -11,12 +11,15 @@
     "worker:pdf": "node src/workers/pdfWorker.js",
     "worker:email": "node src/workers/emailWorker.js",
     "recovery": "node src/workers/recovery.js",
+    "demo:seed": "node src/scripts/demoSeed.js",
     "sample:pdf": "node src/scripts/generateSamples.js",
     "test": "vitest run",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down"
   },
   "dependencies": {
+    "@bull-board/api": "^9.14.0",
+    "@bull-board/express": "^9.14.0",
     "bullmq": "^6.7.13",
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",

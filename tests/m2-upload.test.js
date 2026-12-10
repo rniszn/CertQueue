@@ -12,6 +12,14 @@ import { createApp } from '../src/app.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, 'fixtures');
 const config = loadConfig();
+const TEST_AUTH = { user: 'admin', pass: 'test-pass' };
+const AUTH_HEADER = 'Basic ' + Buffer.from('admin:test-pass').toString('base64');
+function authed(targetApp) {
+  return {
+    get: (u) => request(targetApp).get(u).set('Authorization', AUTH_HEADER),
+    post: (u) => request(targetApp).post(u).set('Authorization', AUTH_HEADER).set('X-CertQueue-Client', '1'),
+  };
+}
 
 if (!config.databaseUrlTest) {
   throw new Error('DATABASE_URL_TEST must be set to run tests.');
@@ -27,7 +35,7 @@ describe('M2 Upload & Events API (integration)', () => {
     await runMigrations(config.databaseUrlTest);
     pool = createPool(config.databaseUrlTest);
     redis = createRedisClient(config.redisUrl);
-    app = createApp({ pool, redis });
+    app = createApp({ pool, redis, auth: TEST_AUTH });
   });
 
   afterAll(async () => {
@@ -45,17 +53,17 @@ describe('M2 Upload & Events API (integration)', () => {
   });
 
   it('POST /events validates input, returns 201, and preserves YYYY-MM-DD without timezone shift', async () => {
-    const badDate = await request(app)
+    const badDate = await authed(app)
       .post('/events')
       .send({ name: 'Bad Date', event_date: '2026-02-30' });
     expect(badDate.status).toBe(400);
 
-    const longName = await request(app)
+    const longName = await authed(app)
       .post('/events')
       .send({ name: 'X'.repeat(121), event_date: '2026-12-31' });
     expect(longName.status).toBe(400);
 
-    const res = await request(app)
+    const res = await authed(app)
       .post('/events')
       .send({ name: '  New Year Eve Gala  ', event_date: '2026-12-31' });
 
@@ -73,13 +81,13 @@ describe('M2 Upload & Events API (integration)', () => {
   });
 
   it('POST /events enforces 10kb JSON body limit with 413 and malformed JSON with 400', async () => {
-    const tooLarge = await request(app)
+    const tooLarge = await authed(app)
       .post('/events')
       .send({ name: 'A'.repeat(12 * 1024), event_date: '2026-12-31' });
     expect(tooLarge.status).toBe(413);
     expect(tooLarge.body).toHaveProperty('error');
 
-    const malformed = await request(app)
+    const malformed = await authed(app)
       .post('/events')
       .set('Content-Type', 'application/json')
       .send('{"name": "Broken"');
@@ -88,13 +96,13 @@ describe('M2 Upload & Events API (integration)', () => {
   });
 
   it('returns JSON 404 for unknown routes', async () => {
-    const res = await request(app).get('/unknown-route');
+    const res = await authed(app).get('/unknown-route');
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'Not found' });
   });
 
   it('POST /events/:id/upload handles mixed CSV and re-upload skipping', async () => {
-    const eventRes = await request(app)
+    const eventRes = await authed(app)
       .post('/events')
       .send({ name: 'Hackathon 2026', event_date: '2026-10-10' });
     const eventId = eventRes.body.id;
@@ -102,7 +110,7 @@ describe('M2 Upload & Events API (integration)', () => {
 
     const fixturePath = path.join(FIXTURES_DIR, 'mixed-participants.csv');
 
-    const first = await request(app)
+    const first = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', fixturePath);
 
@@ -120,7 +128,7 @@ describe('M2 Upload & Events API (integration)', () => {
       ],
     });
 
-    const second = await request(app)
+    const second = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', fixturePath);
 
@@ -131,19 +139,19 @@ describe('M2 Upload & Events API (integration)', () => {
   });
 
   it('handles BOM, CRLF, quoted commas, and multiline quoted row numbers', async () => {
-    const eventRes = await request(app)
+    const eventRes = await authed(app)
       .post('/events')
       .send({ name: 'Symposium', event_date: '2026-11-01' });
     const eventId = eventRes.body.id;
     createdEventIds.push(eventId);
 
-    const bomRes = await request(app)
+    const bomRes = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', path.join(FIXTURES_DIR, 'bom-crlf-quoted.csv'));
     expect(bomRes.status).toBe(200);
     expect(bomRes.body.accepted).toBe(2);
 
-    const multiRes = await request(app)
+    const multiRes = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', path.join(FIXTURES_DIR, 'multiline-quoted.csv'));
     expect(multiRes.status).toBe(200);
@@ -154,14 +162,14 @@ describe('M2 Upload & Events API (integration)', () => {
   it('returns 404 for unknown event and 400 for invalid event ids', async () => {
     const badIds = ['abc', '0', '-5', '999999999999'];
     for (const badId of badIds) {
-      const res = await request(app)
+      const res = await authed(app)
         .post(`/events/${badId}/upload`)
         .attach('file', path.join(FIXTURES_DIR, 'bom-crlf-quoted.csv'));
       expect(res.status).toBe(400);
       expect(res.body).toHaveProperty('error');
     }
 
-    const notFound = await request(app)
+    const notFound = await authed(app)
       .post('/events/999999/upload')
       .attach('file', path.join(FIXTURES_DIR, 'bom-crlf-quoted.csv'));
     expect(notFound.status).toBe(404);
@@ -169,16 +177,16 @@ describe('M2 Upload & Events API (integration)', () => {
   });
 
   it('returns 400 for missing file, wrong type, empty file, and missing headers', async () => {
-    const eventRes = await request(app)
+    const eventRes = await authed(app)
       .post('/events')
       .send({ name: 'Error Cases Event', event_date: '2026-11-05' });
     const eventId = eventRes.body.id;
     createdEventIds.push(eventId);
 
-    const noFile = await request(app).post(`/events/${eventId}/upload`);
+    const noFile = await authed(app).post(`/events/${eventId}/upload`);
     expect(noFile.status).toBe(400);
 
-    const wrongType = await request(app)
+    const wrongType = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', Buffer.from('not a csv'), {
         filename: 'photo.png',
@@ -186,7 +194,7 @@ describe('M2 Upload & Events API (integration)', () => {
       });
     expect(wrongType.status).toBe(400);
 
-    const emptyFile = await request(app)
+    const emptyFile = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', Buffer.from(''), {
         filename: 'empty.csv',
@@ -194,21 +202,21 @@ describe('M2 Upload & Events API (integration)', () => {
       });
     expect(emptyFile.status).toBe(400);
 
-    const missingHeaders = await request(app)
+    const missingHeaders = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', path.join(FIXTURES_DIR, 'missing-headers.csv'));
     expect(missingHeaders.status).toBe(400);
   });
 
   it('returns 413 JSON for oversized file (>2 MB) and >5000 rows', async () => {
-    const eventRes = await request(app)
+    const eventRes = await authed(app)
       .post('/events')
       .send({ name: 'Limits Event', event_date: '2026-11-10' });
     const eventId = eventRes.body.id;
     createdEventIds.push(eventId);
 
     const bigBuffer = Buffer.alloc(2 * 1024 * 1024 + 100, 'a');
-    const overSize = await request(app)
+    const overSize = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', bigBuffer, {
         filename: 'huge.csv',
@@ -221,7 +229,7 @@ describe('M2 Upload & Events API (integration)', () => {
     for (let i = 1; i <= 5001; i++) {
       lines.push(`User ${i},u${i}@example.com`);
     }
-    const overRows = await request(app)
+    const overRows = await authed(app)
       .post(`/events/${eventId}/upload`)
       .attach('file', Buffer.from(lines.join('\n')), {
         filename: 'many.csv',
@@ -237,9 +245,9 @@ describe('M2 Upload & Events API (integration)', () => {
         throw new Error('FATAL: password authentication failed for secret_user');
       },
     };
-    const errorApp = createApp({ pool: failingPool, redis });
+    const errorApp = createApp({ pool: failingPool, redis, auth: TEST_AUTH });
 
-    const res = await request(errorApp)
+    const res = await authed(errorApp)
       .post('/events')
       .send({ name: 'Should Fail', event_date: '2026-12-01' });
 

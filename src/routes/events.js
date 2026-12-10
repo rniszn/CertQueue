@@ -56,6 +56,51 @@ const upload = multer({
 export function createEventsRouter({ pool, producer = null }) {
   const router = express.Router();
 
+  router.get('/', async (_req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT
+           e.id,
+           e.name,
+           e.event_date,
+           e.created_at,
+           COUNT(c.id)::int AS total,
+           COUNT(*) FILTER (WHERE c.status = 'pending')::int AS pending,
+           COUNT(*) FILTER (WHERE c.status = 'queued')::int AS queued,
+           COUNT(*) FILTER (WHERE c.status = 'generating')::int AS generating,
+           COUNT(*) FILTER (WHERE c.status = 'generated')::int AS generated,
+           COUNT(*) FILTER (WHERE c.status = 'sending')::int AS sending,
+           COUNT(*) FILTER (WHERE c.status = 'sent')::int AS sent,
+           COUNT(*) FILTER (WHERE c.status = 'failed')::int AS failed
+         FROM events e
+         LEFT JOIN certificates c ON c.event_id = e.id
+         GROUP BY e.id
+         ORDER BY e.id DESC`
+      );
+
+      const events = rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        event_date: row.event_date,
+        created_at: row.created_at,
+        total: row.total,
+        counts: {
+          pending: row.pending,
+          queued: row.queued,
+          generating: row.generating,
+          generated: row.generated,
+          sending: row.sending,
+          sent: row.sent,
+          failed: row.failed,
+        },
+      }));
+
+      return res.status(200).json({ events });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   router.post('/', async (req, res, next) => {
     try {
       const rawName = req.body?.name;
@@ -203,6 +248,63 @@ export function createEventsRouter({ pool, producer = null }) {
         event_id: req.eventId,
         total,
         counts,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.get('/:id/failures', ensureEventExists, async (req, res, next) => {
+    const rawLimit = req.query.limit;
+    const rawOffset = req.query.offset;
+
+    let limit = 50;
+    if (rawLimit !== undefined && rawLimit !== '') {
+      if (!/^[1-9]\d*$/.test(String(rawLimit))) {
+        return res.status(400).json({ error: 'Invalid limit parameter' });
+      }
+      limit = Number(rawLimit);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return res.status(400).json({ error: 'limit must be between 1 and 200' });
+      }
+    }
+
+    let offset = 0;
+    if (rawOffset !== undefined && rawOffset !== '') {
+      if (!/^(0|[1-9]\d*)$/.test(String(rawOffset))) {
+        return res.status(400).json({ error: 'Invalid offset parameter' });
+      }
+      offset = Number(rawOffset);
+      if (!Number.isSafeInteger(offset) || offset < 0) {
+        return res.status(400).json({ error: 'offset must be >= 0' });
+      }
+    }
+
+    try {
+      const {
+        rows: [countRow],
+      } = await pool.query(
+        `SELECT COUNT(*)::int AS total
+         FROM certificates
+         WHERE event_id = $1 AND status = 'failed'`,
+        [req.eventId]
+      );
+
+      const { rows: failures } = await pool.query(
+        `SELECT id, name, email, error
+         FROM certificates
+         WHERE event_id = $1 AND status = 'failed'
+         ORDER BY id ASC
+         LIMIT $2 OFFSET $3`,
+        [req.eventId, limit, offset]
+      );
+
+      return res.status(200).json({
+        event_id: req.eventId,
+        total: countRow.total,
+        limit,
+        offset,
+        failures,
       });
     } catch (err) {
       return next(err);
