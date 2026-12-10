@@ -49,8 +49,12 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
    `npm run worker:pdf`
 7. Start the email worker (in a separate terminal; `EMAIL_DRIVER` defaults to `mock`; set it to `smtp` only after filling the SMTP variables in `.env`):
    `npm run worker:email`
-8. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
+8. Start the recovery sweeper (optional in dev; `-- --once` runs a single pass):
+   `npm run recovery` (or `npm run recovery -- --once`)
+9. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
    `npm test`
+
+   *(Note: `vitest.config.js` sets `fileParallelism: false` so test files run sequentially — the recovery sweeper scans all stale rows across the shared test database, so parallel files could otherwise see each other's temporary rows.)*
 
 ## Design Notes
 
@@ -62,4 +66,5 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 - **Built-in font limitation (Latin-1 only):** PDFKit's built-in fonts only support printable ASCII and Latin-1 characters. Names containing characters outside Latin-1 fail permanently with `Name contains characters the certificate font cannot render`. Bundling a Unicode `.ttf` font is a planned future improvement.
 - **Email worker status guard (for M5):** When a PDF job finishes as a no-op for a `'failed'` row, its email parent job in BullMQ still runs. Therefore, the email worker must start only from `'generated'` (or `'sending'` on a re-run) and treat every other status as a safe no-op.
 - **Email rate limiting & Mailtrap sandbox:** `EMAIL_RATE_MAX` (default `1`) and `EMAIL_RATE_DURATION_MS` (default `1000`) throttle the email worker via BullMQ's limiter. Mailtrap's free sandbox allows roughly 1 email per 10 s and 50 in total; when Mailtrap answers with `"550 5.7.0 Too many emails per second"` (or any 4xx/5xx rate/quota response), the worker automatically backs off (`EMAIL_RATE_LIMIT_BACKOFF_MS`, default `10000`) via `worker.rateLimit()` without consuming retry attempts.
+- **Recovery sweeper & `retry-failed`:** `src/workers/recovery.js` (`npm run recovery`) uses a PostgreSQL advisory lock (`pg_try_advisory_lock`) and keyset pagination to reconcile stale non-terminal rows against Redis (orphaned `queued`/`pending`, stalled `generating`, `generated` without an email job, or `sending` without a live job). `POST /events/:id/retry-failed` resets eligible transient failures (`PDF generation failed`, `Email delivery failed`, `Certificate PDF missing`) while skipping permanent errors.
 

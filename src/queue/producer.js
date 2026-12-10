@@ -1,16 +1,32 @@
 import { FlowProducer, Queue } from 'bullmq';
 import {
-  DEFAULT_JOB_OPTIONS,
   EMAIL_JOB_NAME,
   EMAIL_JOB_OPTIONS,
   EMAIL_QUEUE,
   ENQUEUE_BATCH_SIZE,
   PDF_JOB_NAME,
+  PDF_JOB_OPTIONS,
   PDF_QUEUE,
   emailJobId,
   pdfJobId,
 } from './constants.js';
 import { getBullMQConnectionOptions } from './redis.js';
+
+const REDIS_OP_TIMEOUT_MS = 2000;
+
+async function withTimeout(promise, ms = REDIS_OP_TIMEOUT_MS, label = 'Redis operation timeout') {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function buildFlowTree(certificateId) {
   return {
@@ -27,13 +43,17 @@ function buildFlowTree(certificateId) {
         queueName: PDF_QUEUE,
         data: { certificateId },
         opts: {
-          ...DEFAULT_JOB_OPTIONS,
+          ...PDF_JOB_OPTIONS,
           jobId: pdfJobId(certificateId),
           failParentOnFailure: true,
         },
       },
     ],
   };
+}
+
+function isLockedError(err) {
+  return /locked/i.test(String(err?.message || ''));
 }
 
 /**
@@ -45,11 +65,12 @@ export function createProducer({
   prefix = 'certqueue',
   flowProducer: injectedFlowProducer = null,
 }) {
-  const flowConnection = getBullMQConnectionOptions(redisUrl, {
+  const failFastOpts = {
     enableOfflineQueue: false,
-    connectTimeout: 2000,
-  });
-  const queueConnection = getBullMQConnectionOptions(redisUrl);
+    connectTimeout: REDIS_OP_TIMEOUT_MS,
+  };
+  const flowConnection = getBullMQConnectionOptions(redisUrl, failFastOpts);
+  const queueConnection = getBullMQConnectionOptions(redisUrl, failFastOpts);
 
   const flowProducer =
     injectedFlowProducer ||
@@ -100,17 +121,12 @@ export function createProducer({
       const claimedIds = rows.map((row) => row.id);
       const trees = claimedIds.map(buildFlowTree);
 
-      let timer;
       try {
-        await Promise.race([
+        await withTimeout(
           flowProducer.addBulk(trees),
-          new Promise((_, reject) => {
-            timer = setTimeout(
-              () => reject(new Error('Redis enqueue timeout')),
-              2000
-            );
-          }),
-        ]);
+          REDIS_OP_TIMEOUT_MS,
+          'Redis enqueue timeout'
+        );
         enqueued += claimedIds.length;
       } catch (err) {
         console.error('Failed to enqueue certificate batch:', err);
@@ -121,12 +137,74 @@ export function createProducer({
           [claimedIds]
         );
         return { enqueued, enqueue_failed: true };
-      } finally {
-        clearTimeout(timer);
       }
     }
 
     return { enqueued, enqueue_failed: false };
+  }
+
+  /**
+   * Removes any non-active leftover parent/child jobs for certificateId
+   * (parent email job first with removeChildren: false, then child PDF job).
+   * Returns { skippedActive: true } if either job is currently active or locked.
+   */
+  async function removeJobsForCertificate(certificateId, { emailOnly = false } = {}) {
+    const emailJob = await withTimeout(emailQueue.getJob(emailJobId(certificateId)));
+    const pdfJob = emailOnly
+      ? null
+      : await withTimeout(pdfQueue.getJob(pdfJobId(certificateId)));
+
+    const [emailState, pdfState] = await Promise.all([
+      emailJob ? withTimeout(emailJob.getState()) : null,
+      pdfJob ? withTimeout(pdfJob.getState()) : null,
+    ]);
+
+    if (emailState === 'active' || pdfState === 'active') {
+      return { skippedActive: true };
+    }
+
+    try {
+      if (emailJob) {
+        await withTimeout(emailJob.remove({ removeChildren: false }));
+      }
+      if (pdfJob) {
+        await withTimeout(pdfJob.remove());
+      }
+    } catch (err) {
+      if (isLockedError(err)) {
+        return { skippedActive: true };
+      }
+      throw err;
+    }
+
+    return { skippedActive: false };
+  }
+
+  async function enqueueFlowsForIds(ids) {
+    if (!ids || ids.length === 0) {
+      return;
+    }
+    const trees = ids.map(buildFlowTree);
+    await withTimeout(
+      flowProducer.addBulk(trees),
+      REDIS_OP_TIMEOUT_MS,
+      'Redis enqueue timeout'
+    );
+  }
+
+  async function enqueueEmailOnly(certificateId) {
+    await withTimeout(
+      emailQueue.add(
+        EMAIL_JOB_NAME,
+        { certificateId },
+        {
+          ...EMAIL_JOB_OPTIONS,
+          jobId: emailJobId(certificateId),
+        }
+      ),
+      REDIS_OP_TIMEOUT_MS,
+      'Redis email enqueue timeout'
+    );
   }
 
   function getQueues() {
@@ -150,6 +228,9 @@ export function createProducer({
 
   return {
     enqueuePending,
+    removeJobsForCertificate,
+    enqueueFlowsForIds,
+    enqueueEmailOnly,
     getQueues,
     close,
   };

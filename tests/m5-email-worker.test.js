@@ -273,7 +273,7 @@ describe('M5 Email Worker & Migration (integration)', () => {
         type: 'exponential',
         delay: 5000,
       });
-      expect(pdfJob.opts.attempts).toBe(0);
+      expect(pdfJob.opts.attempts).toBe(3);
     } finally {
       await Promise.allSettled([
         pdfQueue.obliterate({ force: true }),
