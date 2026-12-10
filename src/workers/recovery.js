@@ -172,10 +172,7 @@ export async function runRecoveryOnce({
           // If email parent is 'waiting-children' with no PDF child, treat as broken and recover.
           const pdfLive = pdfJob !== null && LIVE_STATES.has(pdfState);
           const emailLive = emailJob !== null && LIVE_STATES.has(emailState);
-          const healthy =
-            row.status !== 'generating'
-              ? pdfLive && emailLive
-              : pdfLive && emailLive;
+          const healthy = pdfLive && emailLive;
 
           if (healthy) {
             continue;
