@@ -47,7 +47,7 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
    `npm start` (or `npm run dev` for watch mode)
 6. Start the PDF worker (in a separate terminal):
    `npm run worker:pdf`
-7. Start the email worker (in a separate terminal; set `EMAIL_DRIVER=smtp` and Mailtrap `SMTP_*` vars in `.env`, or `EMAIL_DRIVER=mock` for dry runs):
+7. Start the email worker (in a separate terminal; `EMAIL_DRIVER` defaults to `mock`; set it to `smtp` only after filling the SMTP variables in `.env`):
    `npm run worker:email`
 8. Run tests (uses `DATABASE_URL_TEST` so dev data is untouched):
    `npm test`
