@@ -6,6 +6,10 @@ import { createPool, checkDbHealth } from '../db/pool.js';
 import { PDF_QUEUE } from '../queue/constants.js';
 import { getBullMQConnectionOptions } from '../queue/redis.js';
 import { processPdfJob, safeErrorMessage } from './pdfProcessor.js';
+import {
+  ensureWritableStorageDir,
+  registerProcessHandlers,
+} from '../utils/processHandlers.js';
 
 /**
  * Starts a BullMQ Worker for the PDF generation queue.
@@ -56,9 +60,10 @@ const isCli =
     path.resolve(fileURLToPath(import.meta.url));
 
 if (isCli) {
-  const config = loadConfig();
+  registerProcessHandlers();
+  const config = loadConfig(process.env, { requireAuth: false });
   const pool = createPool(config.databaseUrl);
-  const storageDir = path.resolve(config.storageDir);
+  const storageDir = ensureWritableStorageDir(config.storageDir);
 
   checkDbHealth(pool)
     .then(() => {
