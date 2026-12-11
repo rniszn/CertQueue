@@ -56,6 +56,15 @@ An organiser creates an event, uploads a participant CSV (`name`, `email`), and 
 
    *(Note: `vitest.config.js` sets `fileParallelism: false` so test files run sequentially — the recovery sweeper scans all stale rows across the shared test database, so parallel files could otherwise see each other's temporary rows.)*
 
+### Full-Stack Docker Quick Start
+1. Copy `.env.prod.example` to `.env.prod` (never commit `.env.prod`) and set strong `POSTGRES_PASSWORD` and `BASIC_AUTH_PASS` values.
+2. Start the full stack (`postgres`, `redis`, `migrate`, `api`, `pdf-worker`, `email-worker`, `recovery`):
+   `docker compose --env-file .env.prod -f docker-compose.prod.yml up --build -d`
+   - `api` is bound to `127.0.0.1:3000` only; `postgres` and `redis` are internal to the Docker network.
+   - Set `TRUST_PROXY=true` (or hop count `1`) when running behind a reverse proxy.
+3. Stop cleanly (`SIGTERM` graceful shutdown):
+   `docker compose -f docker-compose.prod.yml down`
+
 ## Design Notes
 
 - **Claim-first enqueuing:** `enqueuePending()` atomically updates up to 500 `pending` rows to `queued` in PostgreSQL (`FOR UPDATE SKIP LOCKED`) *before* calling `flowProducer.addBulk()`. This prevents a fast worker from seeing a row still marked `pending` and keeps concurrent `enqueuePending` calls from double-claiming the same certificates.
