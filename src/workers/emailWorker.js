@@ -7,6 +7,7 @@ import { createEmailDriver } from '../email/driver.js';
 import { EMAIL_QUEUE } from '../queue/constants.js';
 import { getBullMQConnectionOptions } from '../queue/redis.js';
 import { processEmailJob } from './emailProcessor.js';
+import { registerProcessHandlers } from '../utils/processHandlers.js';
 
 /**
  * Starts a BullMQ Worker for the email delivery queue with rate limiting.
@@ -74,6 +75,7 @@ const isCli =
     path.resolve(fileURLToPath(import.meta.url));
 
 if (isCli) {
+  registerProcessHandlers();
   (async () => {
     const config = loadConfig();
     const emailDriver = createEmailDriver(config);

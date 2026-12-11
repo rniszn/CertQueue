@@ -3,9 +3,16 @@ import { createPool, checkDbHealth } from './db/pool.js';
 import { createRedisClient, checkRedisHealth } from './queue/redis.js';
 import { createProducer } from './queue/producer.js';
 import { createApp } from './app.js';
+import {
+  ensureWritableStorageDir,
+  registerProcessHandlers,
+} from './utils/processHandlers.js';
+
+registerProcessHandlers();
 
 async function start() {
   const config = loadConfig();
+  ensureWritableStorageDir(config.storageDir);
   const pool = createPool(config.databaseUrl);
   const redis = createRedisClient(config.redisUrl);
   const producer = createProducer({
@@ -27,6 +34,7 @@ async function start() {
     producer,
     auth: { user: config.basicAuthUser, pass: config.basicAuthPass },
     storageDir: config.storageDir,
+    trustProxy: config.trustProxy,
   });
   const server = app.listen(config.port, () => {
     console.log(`CertQueue API listening on port ${config.port}`);

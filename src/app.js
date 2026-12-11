@@ -35,12 +35,16 @@ export function createApp({
   auth,
   storageDir = './storage/pdfs',
   authThrottleOptions = {},
+  trustProxy = false,
 }) {
   if (auth !== false && (!auth || !auth.user || !auth.pass)) {
     throw new Error('Basic auth configuration (auth.user and auth.pass) is required');
   }
 
   const app = express();
+  if (trustProxy !== false) {
+    app.set('trust proxy', trustProxy);
+  }
   app.use(securityHeaders);
 
   // Public health check (no auth required)
