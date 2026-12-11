@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: certqueue
+          POSTGRES_PASSWORD: certqueue
+          POSTGRES_DB: certqueue
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U certqueue -d certqueue"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Create test database
+        run: PGPASSWORD=certqueue psql -h 127.0.0.1 -p 5433 -U certqueue -d certqueue -c "CREATE DATABASE certqueue_test;"
+      - name: Run tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgres://certqueue:certqueue@127.0.0.1:5433/certqueue
+          DATABASE_URL_TEST: postgres://certqueue:certqueue@127.0.0.1:5433/certqueue_test
+          REDIS_URL: redis://127.0.0.1:6379
+        run: npm test
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Audit production dependencies
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
