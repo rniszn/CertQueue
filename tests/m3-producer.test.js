@@ -177,6 +177,7 @@ describe('M3 Producer & Progress', () => {
     });
 
     try {
+      await realFlow.waitUntilReady();
       const res = await localProducer.enqueuePending(eventId);
       expect(res).toEqual({ enqueued: 1, enqueue_failed: false });
       expect(statusesDuringAddBulk).toEqual(['queued']);
@@ -225,6 +226,7 @@ describe('M3 Producer & Progress', () => {
     });
 
     try {
+      await realFlow.waitUntilReady();
       const res = await localProducer.enqueuePending(eventId);
       expect(res).toEqual({ enqueued: 500, enqueue_failed: true });
 
