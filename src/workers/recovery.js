@@ -301,7 +301,7 @@ const isCli =
 if (isCli) {
   registerProcessHandlers();
   (async () => {
-    const config = loadConfig();
+    const config = loadConfig(process.env, { requireAuth: false });
     const pool = createPool(config.databaseUrl);
     const producer = createProducer({
       pool,

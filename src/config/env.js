@@ -42,7 +42,7 @@ function parsePositiveInt(env, key, defaultValue) {
  * Validates and returns application configuration from environment variables.
  * Throws if any required variable or numeric setting is invalid.
  */
-export function loadConfig(env = process.env) {
+export function loadConfig(env = process.env, { requireAuth = true } = {}) {
   for (const key of REQUIRED_VARS) {
     if (!env[key] || !String(env[key]).trim()) {
       throw new Error(`Missing required environment variable: ${key}`);
@@ -86,6 +86,7 @@ export function loadConfig(env = process.env) {
   });
 
   if (
+    requireAuth &&
     config.nodeEnv === 'production' &&
     (!config.basicAuthUser ||
       !config.basicAuthPass ||

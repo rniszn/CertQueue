@@ -61,7 +61,7 @@ const isCli =
 
 if (isCli) {
   registerProcessHandlers();
-  const config = loadConfig();
+  const config = loadConfig(process.env, { requireAuth: false });
   const pool = createPool(config.databaseUrl);
   const storageDir = ensureWritableStorageDir(config.storageDir);
 

@@ -77,7 +77,7 @@ const isCli =
 if (isCli) {
   registerProcessHandlers();
   (async () => {
-    const config = loadConfig();
+    const config = loadConfig(process.env, { requireAuth: false });
     const emailDriver = createEmailDriver(config);
     const pool = createPool(config.databaseUrl);
     const storageDir = path.resolve(config.storageDir);
