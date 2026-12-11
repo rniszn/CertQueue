@@ -89,6 +89,22 @@ export function createApp({
     createCertificatesRouter({ pool, storageDir })
   );
 
+  app.get('/admin/stats', noStoreHeaders, async (_req, res) => {
+    if (!producer || typeof producer.getQueues !== 'function') {
+      return res.status(503).json({ error: 'Queue stats unavailable' });
+    }
+    try {
+      const { pdfQueue, emailQueue } = producer.getQueues();
+      const [pdf, email] = await Promise.all([
+        pdfQueue.getJobCounts(),
+        emailQueue.getJobCounts(),
+      ]);
+      return res.status(200).json({ pdf, email });
+    } catch {
+      return res.status(503).json({ error: 'Queue stats unavailable' });
+    }
+  });
+
   if (producer && typeof producer.getQueues === 'function') {
     const serverAdapter = new ExpressAdapter();
     serverAdapter.setBasePath('/admin/queues');

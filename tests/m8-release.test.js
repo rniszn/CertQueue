@@ -2,7 +2,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
+import request from 'supertest';
 import { loadConfig } from '../src/config/env.js';
+import { createPool } from '../src/db/pool.js';
+import { createRedisClient } from '../src/queue/redis.js';
+import { createProducer } from '../src/queue/producer.js';
+import { createApp } from '../src/app.js';
 import {
   ensureWritableStorageDir,
   registerProcessHandlers,
@@ -101,5 +106,47 @@ describe('M8 Release Hardening Unit Tests', () => {
       peakQueueDepth: 1900,
       failures: 0,
     });
+  });
+
+  it('GET /admin/stats requires auth, returns 503 without producer, and returns pdf/email job counts with real producer', async () => {
+    const config = loadConfig();
+    const pool = createPool(config.databaseUrlTest);
+    const redis = createRedisClient(config.redisUrl);
+    const auth = { user: 'admin', pass: 'test-pass' };
+    const authHeader = `Basic ${Buffer.from('admin:test-pass').toString('base64')}`;
+    const prefix = `test_m8_stats_${Date.now()}`;
+    const producer = createProducer({ pool, redisUrl: config.redisUrl, prefix });
+
+    try {
+      const noProducerApp = createApp({ pool, redis, auth });
+      const unauth = await request(noProducerApp).get('/admin/stats');
+      expect(unauth.status).toBe(401);
+
+      const unavail = await request(noProducerApp)
+        .get('/admin/stats')
+        .set('Authorization', authHeader);
+      expect(unavail.status).toBe(503);
+      expect(unavail.body).toEqual({ error: 'Queue stats unavailable' });
+
+      const app = createApp({ pool, redis, producer, auth });
+      const res = await request(app)
+        .get('/admin/stats')
+        .set('Authorization', authHeader);
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.body.pdf).toHaveProperty('waiting');
+      expect(res.body.pdf).toHaveProperty('active');
+      expect(res.body.email).toHaveProperty('waiting');
+      expect(res.body.email).toHaveProperty('active');
+    } finally {
+      const { pdfQueue, emailQueue } = producer.getQueues();
+      await Promise.allSettled([
+        pdfQueue.obliterate({ force: true }),
+        emailQueue.obliterate({ force: true }),
+      ]);
+      await producer.close();
+      await pool.end();
+      await redis.quit();
+    }
   });
 });
