@@ -94,16 +94,42 @@ describe('M8 Release Hardening Unit Tests', () => {
     expect(() => computeMedian([])).toThrow();
 
     const summary = summarizeBenchRuns([
-      { totalTimeSec: 12, pdfsPerSec: 160, emailsPerSec: 150, peakQueueDepth: 1900, failures: 0 },
-      { totalTimeSec: 10, pdfsPerSec: 200, emailsPerSec: 195, peakQueueDepth: 1800, failures: 0 },
-      { totalTimeSec: 15, pdfsPerSec: 130, emailsPerSec: 125, peakQueueDepth: 2000, failures: 1 },
+      {
+        ingest_s: 0.4,
+        pdf_stage_s: 10,
+        pdfs_per_sec: 200,
+        total_s: 12,
+        certs_per_sec: 166.7,
+        peak_backlog: 1900,
+        failures: 0,
+      },
+      {
+        ingest_s: 0.3,
+        pdf_stage_s: 8,
+        pdfs_per_sec: 250,
+        total_s: 10,
+        certs_per_sec: 200,
+        peak_backlog: 1800,
+        failures: 0,
+      },
+      {
+        ingest_s: 0.6,
+        pdf_stage_s: 12,
+        pdfs_per_sec: 166.7,
+        total_s: 15,
+        certs_per_sec: 133.3,
+        peak_backlog: 2000,
+        failures: 1,
+      },
     ]);
 
     expect(summary).toEqual({
-      totalTimeSec: 12,
-      pdfsPerSec: 160,
-      emailsPerSec: 150,
-      peakQueueDepth: 1900,
+      ingest_s: 0.4,
+      pdf_stage_s: 10,
+      pdfs_per_sec: 200,
+      total_s: 12,
+      certs_per_sec: 166.7,
+      peak_backlog: 1900,
       failures: 0,
     });
   });
