@@ -1,0 +1,149 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-certqueue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-certqueue}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-certqueue} -d ${POSTGRES_DB:-certqueue}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: .
+    image: certqueue:local
+    restart: "no"
+    command: ["node", "src/db/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-certqueue}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-certqueue}
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: certqueue:local
+    init: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    command: ["node", "src/server.js"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgres://${POSTGRES_USER:-certqueue}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-certqueue}
+      REDIS_URL: redis://redis:6379
+      QUEUE_PREFIX: ${QUEUE_PREFIX:-certqueue}
+      STORAGE_DIR: /app/storage/pdfs
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-admin}
+      BASIC_AUTH_PASS: ${BASIC_AUTH_PASS:?BASIC_AUTH_PASS is required}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    volumes:
+      - storage_data:/app/storage/pdfs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+  pdf-worker:
+    image: certqueue:local
+    init: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    command: ["node", "src/workers/pdfWorker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-certqueue}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-certqueue}
+      REDIS_URL: redis://redis:6379
+      QUEUE_PREFIX: ${QUEUE_PREFIX:-certqueue}
+      STORAGE_DIR: /app/storage/pdfs
+      PDF_WORKER_CONCURRENCY: ${PDF_WORKER_CONCURRENCY:-4}
+    volumes:
+      - storage_data:/app/storage/pdfs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  email-worker:
+    image: certqueue:local
+    init: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    command: ["node", "src/workers/emailWorker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-certqueue}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-certqueue}
+      REDIS_URL: redis://redis:6379
+      QUEUE_PREFIX: ${QUEUE_PREFIX:-certqueue}
+      STORAGE_DIR: /app/storage/pdfs
+      EMAIL_DRIVER: ${EMAIL_DRIVER:-mock}
+      EMAIL_WORKER_CONCURRENCY: ${EMAIL_WORKER_CONCURRENCY:-2}
+      EMAIL_RATE_MAX: ${EMAIL_RATE_MAX:-1}
+      EMAIL_RATE_DURATION_MS: ${EMAIL_RATE_DURATION_MS:-1000}
+      EMAIL_RATE_LIMIT_BACKOFF_MS: ${EMAIL_RATE_LIMIT_BACKOFF_MS:-10000}
+      EMAIL_MAX_RATE_LIMIT_DEFERRALS: ${EMAIL_MAX_RATE_LIMIT_DEFERRALS:-20}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+    volumes:
+      - storage_data:/app/storage/pdfs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  recovery:
+    image: certqueue:local
+    init: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    command: ["node", "src/workers/recovery.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-certqueue}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-certqueue}
+      REDIS_URL: redis://redis:6379
+      QUEUE_PREFIX: ${QUEUE_PREFIX:-certqueue}
+      RECOVERY_INTERVAL_MS: ${RECOVERY_INTERVAL_MS:-60000}
+      RECOVERY_STALE_AFTER_MS: ${RECOVERY_STALE_AFTER_MS:-120000}
+      RECOVERY_RUN_BUDGET_MS: ${RECOVERY_RUN_BUDGET_MS:-30000}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  storage_data:

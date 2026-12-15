@@ -35,12 +35,16 @@ export function createApp({
   auth,
   storageDir = './storage/pdfs',
   authThrottleOptions = {},
+  trustProxy = false,
 }) {
   if (auth !== false && (!auth || !auth.user || !auth.pass)) {
     throw new Error('Basic auth configuration (auth.user and auth.pass) is required');
   }
 
   const app = express();
+  if (trustProxy !== false) {
+    app.set('trust proxy', trustProxy);
+  }
   app.use(securityHeaders);
 
   // Public health check (no auth required)
@@ -84,6 +88,22 @@ export function createApp({
     noStoreHeaders,
     createCertificatesRouter({ pool, storageDir })
   );
+
+  app.get('/admin/stats', noStoreHeaders, async (_req, res) => {
+    if (!producer || typeof producer.getQueues !== 'function') {
+      return res.status(503).json({ error: 'Queue stats unavailable' });
+    }
+    try {
+      const { pdfQueue, emailQueue } = producer.getQueues();
+      const [pdf, email] = await Promise.all([
+        pdfQueue.getJobCounts(),
+        emailQueue.getJobCounts(),
+      ]);
+      return res.status(200).json({ pdf, email });
+    } catch {
+      return res.status(503).json({ error: 'Queue stats unavailable' });
+    }
+  });
 
   if (producer && typeof producer.getQueues === 'function') {
     const serverAdapter = new ExpressAdapter();

@@ -66,7 +66,7 @@ const isCli =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
 
 if (isCli) {
-  const config = loadConfig();
+  const config = loadConfig(process.env, { requireAuth: false });
   const useTestDb = process.argv.includes('--test');
   const targetUrl = useTestDb ? config.databaseUrlTest : config.databaseUrl;
 

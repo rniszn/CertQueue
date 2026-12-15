@@ -2,6 +2,26 @@ import 'dotenv/config';
 
 const REQUIRED_VARS = ['DATABASE_URL', 'REDIS_URL'];
 
+function parseTrustProxy(raw) {
+  if (raw === undefined || String(raw).trim() === '') {
+    return false;
+  }
+  const trimmed = String(raw).trim().toLowerCase();
+  if (trimmed === 'true') {
+    return true;
+  }
+  if (trimmed === 'false') {
+    return false;
+  }
+  if (/^(0|[1-9]\d*)$/.test(trimmed)) {
+    const num = Number(trimmed);
+    if (Number.isSafeInteger(num)) {
+      return num;
+    }
+  }
+  throw new Error('TRUST_PROXY must be true, false, or a non-negative integer');
+}
+
 function parsePositiveInt(env, key, defaultValue) {
   const raw = env[key];
   if (raw === undefined || String(raw).trim() === '') {
@@ -22,7 +42,7 @@ function parsePositiveInt(env, key, defaultValue) {
  * Validates and returns application configuration from environment variables.
  * Throws if any required variable or numeric setting is invalid.
  */
-export function loadConfig(env = process.env) {
+export function loadConfig(env = process.env, { requireAuth = true } = {}) {
   for (const key of REQUIRED_VARS) {
     if (!env[key] || !String(env[key]).trim()) {
       throw new Error(`Missing required environment variable: ${key}`);
@@ -62,9 +82,11 @@ export function loadConfig(env = process.env) {
     recoveryIntervalMs: parsePositiveInt(env, 'RECOVERY_INTERVAL_MS', 60000),
     recoveryStaleAfterMs: parsePositiveInt(env, 'RECOVERY_STALE_AFTER_MS', 120000),
     recoveryRunBudgetMs: parsePositiveInt(env, 'RECOVERY_RUN_BUDGET_MS', 30000),
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
   });
 
   if (
+    requireAuth &&
     config.nodeEnv === 'production' &&
     (!config.basicAuthUser ||
       !config.basicAuthPass ||

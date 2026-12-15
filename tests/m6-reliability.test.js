@@ -897,7 +897,7 @@ describe('M6 Reliability & Recovery', () => {
     const slowProducer = {
       ...producer,
       async enqueueFlowsForIds(ids) {
-        await new Promise((r) => setTimeout(r, 25));
+        await new Promise((r) => setTimeout(r, 75));
         return producer.enqueueFlowsForIds(ids);
       },
     };
@@ -914,7 +914,7 @@ describe('M6 Reliability & Recovery', () => {
           producer: slowProducer,
           staleAfterMs: 60000,
           pageSize: 2,
-          runBudgetMs: 40,
+          runBudgetMs: 120,
           startAfterId: cursor,
         });
         passes += 1;

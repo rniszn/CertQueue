@@ -4,6 +4,7 @@ import { loadConfig } from '../config/env.js';
 import { createPool, checkDbHealth } from '../db/pool.js';
 import { createProducer } from '../queue/producer.js';
 import { emailJobId, pdfJobId } from '../queue/constants.js';
+import { registerProcessHandlers } from '../utils/processHandlers.js';
 
 const RECOVERY_LOCK_KEY = 642026;
 const LOOKUP_BATCH_SIZE = 50;
@@ -298,8 +299,9 @@ const isCli =
     path.resolve(fileURLToPath(import.meta.url));
 
 if (isCli) {
+  registerProcessHandlers();
   (async () => {
-    const config = loadConfig();
+    const config = loadConfig(process.env, { requireAuth: false });
     const pool = createPool(config.databaseUrl);
     const producer = createProducer({
       pool,
