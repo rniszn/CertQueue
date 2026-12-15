@@ -157,6 +157,8 @@ Raising concurrency in a single `pdf-worker` container scales PDF throughput fro
 
 All services shared one 12-core laptop using `EMAIL_DRIVER=mock` (`1000/1000ms`), a single Latin-1 template, and 3 measured runs per config, so email numbers do not reflect real SMTP provider limits. See [docs/benchmark-results.md](docs/benchmark-results.md) for full environment details, commands, and caveats.
 
+To run the benchmark yourself against a running stack (with `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` set in your shell): `npm run bench -- --count 2000 --label "1x4"` (in PowerShell, quote `'--'`).
+
 ## Testing
 
 The suite has **88 tests across 9 files**, run sequentially (`vitest.config.js` sets `fileParallelism: false` so recovery scans on `DATABASE_URL_TEST` do not cross-talk):
